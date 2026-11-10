@@ -9,6 +9,7 @@
 #include <QCheckBox>
 #include <QColorDialog>
 #include <QComboBox>
+#include <QApplication>
 #include <QCoreApplication>
 #include <QDir>
 #include <QDeadlineTimer>
@@ -696,15 +697,15 @@ bool SettingsDialog::eventFilter(QObject* watched, QEvent* event) {
     // QLineEdit and a non-editing QAbstractItemView ignore Return/Enter, so the key reaches
     // QDialog::keyPressEvent, which presses the default OK button and closes the dialog. In the
     // rule test field and the rules table, Enter is part of the editing work, never a request to
-    // save: eat it. On the table it starts editing the current cell instead. An open cell editor
-    // is not affected: the item delegate commits the edit on Enter before this filter sees it.
-    // Key presses that cell widgets (category combo, group spin box) ignore propagate to the
-    // table and are eaten here too.
+    // save: eat it. When the table itself has focus, Enter starts editing the current cell
+    // instead. An open cell editor is not affected: the item delegate commits the edit on Enter
+    // before this filter sees it. Key presses that cell widgets (category combo, group spin box)
+    // ignore propagate to the table: they are eaten too, but open no item editor (the current
+    // item may be in another column than the cell widget).
     if (event->type() == QEvent::KeyPress && (watched == ruleTestInput_ || watched == rules_)) {
         const int key = static_cast<QKeyEvent*>(event)->key();
         if (key == Qt::Key_Return || key == Qt::Key_Enter) {
-            // The table only receives the key itself while no cell editor has focus.
-            if (watched == rules_) {
+            if (watched == rules_ && QApplication::focusWidget() == rules_) {
                 if (QTableWidgetItem* item = rules_->currentItem()) rules_->editItem(item);
             }
             event->accept();
