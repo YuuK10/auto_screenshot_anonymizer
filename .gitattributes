@@ -10,3 +10,6 @@
 *.webp binary
 *.onnx binary
 *.dll binary
+# vcpkg hashes the triplet file into every package ABI: keep LF everywhere so all worktrees
+# share the binary cache (a CRLF checkout rebuilds Qt from source).
+triplets/*.cmake text eol=lf

@@ -442,6 +442,12 @@ Port 1:1, using the Python files as the spec:
   OpenSSL, PostgreSQL...), and ICU's autotools configure fails because of the space in the
   repository path ("C compiler cannot create executables", LNK1104 on `anonymizer\...`).
   Never add a dependency whose port uses autotools/make without checking this.
+- vcpkg binary cache and line endings: vcpkg hashes the overlay triplet file
+  (`triplets/x64-windows-static-release.cmake`) into every package ABI. With
+  `core.autocrlf=true`, a fresh worktree checked the triplet out with CRLF while the cache was
+  built from an LF copy: "Restored 0 package(s)" and Qt was about to be rebuilt from source.
+  `.gitattributes` now forces `triplets/*.cmake text eol=lf`. If a configure log shows
+  "Restored 0 package(s)", compare `sha1sum triplets/*` with a worktree that restored fine.
 
 ---
 
