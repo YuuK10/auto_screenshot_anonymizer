@@ -7,7 +7,7 @@
 namespace aa {
 
 namespace {
-const char* kRunKey = "HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run";
+const char* kRunKey = R"(HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run)";
 const char* kValue = "AutoAnonymizer";
 
 QString commandLine() {
