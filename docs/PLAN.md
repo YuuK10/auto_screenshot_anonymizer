@@ -463,8 +463,8 @@ One line per package while it runs. A new session uses this table to resume afte
 
 | Package | Brief | Branch | Worktree path | State |
 |---|---|---|---|---|
-| M1-capture (agent A) || **merged** (c5bfb9d..5f21e68; test_hotkeys + test_snapping pass) |
-| M2-editor (agent B) || **merged** (ad74c1c, 8fd1926, review fixes 6caed9a; test_editor 21/21 pass) |
+| M1-capture (agent A) | `docs/briefs/M1-capture.md` | `worktree-agent-a04a72d72d9c6a949` | `.claude/worktrees/agent-a04a72d72d9c6a949` | **merged** (c5bfb9d..5f21e68; test_hotkeys + test_snapping pass) |
+| M2-editor (agent B) | `docs/briefs/M2-editor.md` | `worktree-agent-a4282106e6fe5a9b9` | `.claude/worktrees/agent-a4282106e6fe5a9b9` | **merged** (ad74c1c, 8fd1926, review fixes 6caed9a; test_editor 21/21 pass) |
 | M3-detect (agent C) | `docs/briefs/M3-detect.md` | `worktree-agent-a7be086ec26cfe8ff` | `.claude/worktrees/agent-a7be086ec26cfe8ff` | running |
 
 Feature branch (orchestrator): `claude/ai-screenshot-app-continue-45269f`, worktree
