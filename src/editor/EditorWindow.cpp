@@ -96,6 +96,7 @@ EditorWindow::EditorWindow(const QImage& image, const EditorOptions& options,
     base.redactionStyle = settings_.redactionStyle;
     base.pixelSize = std::max(2, settings_.pixelSize);
     base.redactionColor = settings_.boxColor;
+    base.redactionColor.setAlpha(255);  // redaction boxes are always opaque
     for (int t = int(Tool::Select); t <= int(Tool::Crop); ++t) toolProps_[t] = base;
     toolProps_[int(Tool::Ellipse)].fill = QColor(0, 0, 0, 0);
     toolProps_[int(Tool::Line)].arrows = ArrowHeads::None;
@@ -245,13 +246,15 @@ void EditorWindow::buildActions() {
 }
 
 QToolButton* EditorWindow::colorButton(const QString& tip, const std::function<QColor()>& get,
-                                       const std::function<void(const QColor&)>& set) {
+                                       const std::function<void(const QColor&)>& set, bool alpha) {
     auto* b = new QToolButton;
     b->setToolTip(tip);
     b->setText(tip);
     b->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-    connect(b, &QToolButton::clicked, this, [this, tip, get, set] {
-        const QColor c = QColorDialog::getColor(get(), this, tip, QColorDialog::ShowAlphaChannel);
+    connect(b, &QToolButton::clicked, this, [this, tip, get, set, alpha] {
+        const QColor c = QColorDialog::getColor(get(), this, tip,
+                                                alpha ? QColorDialog::ShowAlphaChannel
+                                                      : QColorDialog::ColorDialogOptions());
         if (c.isValid()) set(c);
     });
     return b;
@@ -335,9 +338,12 @@ void EditorWindow::buildPropertiesBar() {
     });
     redactionColorButton_ = colorButton(QStringLiteral("Box color"), [this] { return shownProps_.redactionColor; },
                                         [this](const QColor& c) {
-                                            applyProperty([c](ItemProps& p) { p.redactionColor = c; },
+                                            QColor opaque = c;
+                                            opaque.setAlpha(255);
+                                            applyProperty([opaque](ItemProps& p) { p.redactionColor = opaque; },
                                                           QStringLiteral("Box color"));
-                                        });
+                                        },
+                                        false);
     bar->addWidget(redactionColorButton_);
 }
 
@@ -494,36 +500,46 @@ void EditorWindow::pasteItems() {
 }
 
 void EditorWindow::textEditingFinished(TextItem* item, const ItemState& before) {
-    // Called from the item's focus-out handler: act once the event has returned.
+    if (!scene_ || item->scene() != scene_) return;
+    const ItemState after = item->state();
+    if (!after.text.trimmed().isEmpty()) {
+        // Committed synchronously, so an image operation that ends the editing includes it.
+        if (item->isNew) {
+            item->isNew = false;
+            push(new AddItemsCommand(scene_, {item}, QStringLiteral("Add text")));
+        } else if (after.text != before.text) {
+            push(new SetStatesCommand({{item, before, after}}, QStringLiteral("Edit text")));
+        }
+        return;
+    }
+    // Removing an emptied text is deferred: this runs inside the item's focus-out handler.
     QPointer<TextItem> guard(item);
     QTimer::singleShot(0, this, [this, guard, before] {
-        if (!guard || !scene_ || guard->scene() != scene_) return;
+        if (!guard || !scene_ || guard->scene() != scene_ || guard->isEditing()) return;
         TextItem* t = guard.data();
-        const ItemState after = t->state();
+        if (!t->toPlainText().trimmed().isEmpty()) return;
         if (t->isNew) {
-            if (after.text.trimmed().isEmpty()) {
-                scene_->removeItem(t);
-                delete t;
-                return;
-            }
-            t->isNew = false;
-            push(new AddItemsCommand(scene_, {t}, QStringLiteral("Add text")));
-        } else if (after.text != before.text) {
-            if (after.text.trimmed().isEmpty()) {
-                t->setState(before);
-                push(new RemoveItemsCommand(scene_, {t}, QStringLiteral("Delete text")));
-            } else {
-                push(new SetStatesCommand({{t, before, after}}, QStringLiteral("Edit text")));
-            }
+            scene_->removeItem(t);
+            delete t;
+        } else {
+            t->setState(before);
+            push(new RemoveItemsCommand(scene_, {t}, QStringLiteral("Delete text")));
         }
     });
+}
+
+void EditorWindow::finishTextEditing() {
+    for (QGraphicsItem* item : scene_->annotationItems()) {
+        if (auto* t = dynamic_cast<TextItem*>(item)) t->endEditing();
+    }
+    scene_->clearFocus();
 }
 
 // ---------------------------------------------------------------- Image operations
 
 void EditorWindow::imageOperation(const QImage& after, const std::function<void(ItemState&)>& transform,
                                   const QString& undoText) {
-    scene_->clearFocus();  // ends any text editing first
+    finishTextEditing();  // commits a text being typed, so undo restores it too
     QVector<StateChange> changes;
     for (QGraphicsItem* item : annotationItems()) {
         auto* text = dynamic_cast<TextItem*>(item);
@@ -585,7 +601,7 @@ bool EditorWindow::expandCanvas(const QMargins& m, const QColor& color) {
 // ---------------------------------------------------------------- Output
 
 QImage EditorWindow::renderExport() {
-    scene_->clearFocus();  // no text cursor in the export
+    finishTextEditing();  // no text cursor in the export
     return scene_->renderExport();
 }
 
@@ -669,6 +685,7 @@ void EditorWindow::addRedactions(const QVector<RedactionSpec>& redactions, const
         st.props.redactionStyle = spec.style;
         st.props.pixelSize = std::max(2, spec.pixelSize);
         st.props.redactionColor = spec.color;
+        st.props.redactionColor.setAlpha(255);  // never a translucent box
         st.category = spec.category;
         st.matchText = spec.text;
         st.source = spec.source.isEmpty() ? QStringLiteral("manual") : spec.source;

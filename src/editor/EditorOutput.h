@@ -9,9 +9,14 @@ class QMimeData;
 
 namespace aa::editor {
 
-// Replaces {yyyy} {MM} {dd} {HH} {mm} {ss} with the fields of `time` (zero padded) and the
-// characters Windows forbids in file names with '_'.
+// Replaces {yyyy} {MM} {dd} {HH} {mm} {ss} with the fields of `time` (zero padded), then
+// applies sanitizeFileName().
 QString expandFilenamePattern(const QString& pattern, const QDateTime& time);
+
+// Makes `name` a valid Windows file name: forbidden characters become '_', trailing dots and
+// spaces are removed, reserved device names (CON, NUL, COM1...) get a '_' prefix, and an
+// empty result becomes "screenshot".
+QString sanitizeFileName(const QString& name);
 
 // <folder>/<baseName>.<extension>, or with _1, _2... appended to the base name when the file
 // already exists.

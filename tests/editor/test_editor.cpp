@@ -80,7 +80,125 @@ private slots:
     void clipboardMimeData();
     void maskedTooltipText();
     void openCountAndClosing();
+    void hiDpiImageExportsAtPixelSize();
+    void solidRedactionIsOpaque();
+    void fractionalRedactionCoversOuterPixels();
+    void editedTextIsCommittedBeforeCrop();
+    void sanitizeFileNames();
 };
+
+namespace {
+
+// Every pixel of `rect` in `img` equals `color`.
+bool allPixels(const QImage& img, const QRect& rect, QRgb color) {
+    for (int y = rect.top(); y <= rect.bottom(); ++y)
+        for (int x = rect.left(); x <= rect.right(); ++x)
+            if (img.pixel(x, y) != color) return false;
+    return true;
+}
+
+}  // namespace
+
+void TestEditor::hiDpiImageExportsAtPixelSize() {
+    QImage img = testImage();
+    img.setDevicePixelRatio(2.0);
+    auto w = makeWindow(img);
+    const QRect r(100, 60, 40, 30);
+    w->addRedactions({spec(r, RedactionStyle::SolidBox, QStringLiteral("ai"))}, QStringLiteral("x"));
+    const QImage out = w->renderExport();
+    QCOMPARE(out.size(), QSize(200, 120));
+    QVERIFY(allPixels(out, r, qRgb(0, 0, 0)));
+    QCOMPARE(out.pixel(150, 100), testImage().pixel(150, 100));
+    QCOMPARE(out.pixel(99, 59), testImage().pixel(99, 59));
+}
+
+void TestEditor::solidRedactionIsOpaque() {
+    auto w = makeWindow();
+    RedactionSpec s = spec(QRect(10, 10, 30, 20), RedactionStyle::SolidBox, QStringLiteral("rules"));
+    s.color = QColor(0, 0, 255, 0);  // fully transparent request
+    w->addRedactions({s}, QStringLiteral("x"));
+    QCOMPARE(asAnnot(w->annotationItems().first())->state().props.redactionColor.alpha(), 255);
+    QVERIFY(allPixels(w->renderExport(), s.rect, qRgb(0, 0, 255)));
+}
+
+void TestEditor::fractionalRedactionCoversOuterPixels() {
+    for (RedactionStyle style : {RedactionStyle::SolidBox, RedactionStyle::Pixelate}) {
+        // Uniform image: pixelation keeps the color, so coverage is checked the same way.
+        QImage img(200, 120, QImage::Format_ARGB32);
+        img.fill(Qt::white);
+        auto w = makeWindow(img);
+        ItemState st;
+        st.kind = ItemKind::Redaction;
+        st.pos = QPointF(0.4, 0.3);
+        st.rect = QRectF(10.3, 5.6, 20.2, 10.5);  // scene: 10.7,5.9 .. 30.9,16.4
+        st.props.redactionStyle = style;
+        st.props.redactionColor = Qt::black;
+        st.props.pixelSize = 4;
+        w->addItem(st);
+        const QImage out = w->renderExport();
+        const QRect outward(QPoint(10, 5), QPoint(30, 16));  // floor left/top, ceil right/bottom
+        if (style == RedactionStyle::SolidBox) QVERIFY(allPixels(out, outward, qRgb(0, 0, 0)));
+        // Pixels just outside stay untouched.
+        QCOMPARE(out.pixel(9, 10), qRgb(255, 255, 255));
+        QCOMPARE(out.pixel(31, 10), qRgb(255, 255, 255));
+        QCOMPARE(out.pixel(20, 4), qRgb(255, 255, 255));
+        QCOMPARE(out.pixel(20, 17), qRgb(255, 255, 255));
+    }
+    // Pixelate on a non-uniform image: the outward rect equals pixelating that exact region.
+    const QImage img = testImage();
+    auto w = makeWindow(img);
+    ItemState st;
+    st.kind = ItemKind::Redaction;
+    st.rect = QRectF(10.5, 5.5, 40.2, 30.1);  // outward: 10,5 .. 51,36 (exclusive)
+    st.props.redactionStyle = RedactionStyle::Pixelate;
+    st.props.pixelSize = 6;
+    w->addItem(st);
+    const QRect outward(QPoint(10, 5), QPoint(50, 35));
+    QImage region = img.copy(outward);
+    aa::pixelateRect(region, region.rect(), 6);
+    QCOMPARE(w->renderExport().copy(outward), region.convertToFormat(QImage::Format_ARGB32));
+}
+
+void TestEditor::editedTextIsCommittedBeforeCrop() {
+    auto w = makeWindow();
+    ItemState st;
+    st.kind = ItemKind::Text;
+    st.pos = QPointF(50, 40);
+    st.text = QStringLiteral("hello");
+    auto* t = new TextItem(st);
+    t->isNew = true;
+    t->onEditingFinished = [win = w.get()](TextItem* item, const ItemState& before) {
+        win->textEditingFinished(item, before);
+    };
+    w->editorScene()->addItem(t);
+    t->startEditing();
+    QVERIFY(t->isEditing());
+
+    QVERIFY(w->cropTo(QRect(20, 10, 100, 80)));
+    QVERIFY(!t->isEditing());
+    QVERIFY(!t->isNew);
+    QCOMPARE(t->pos(), QPointF(30, 30));
+    w->undoStack()->undo();  // crop
+    QCOMPARE(t->pos(), QPointF(50, 40));
+    QCOMPARE(t->scene(), w->editorScene());
+    w->undoStack()->undo();  // add text
+    QVERIFY(t->scene() == nullptr);
+    w->undoStack()->redo();
+    w->undoStack()->redo();
+    QCOMPARE(t->pos(), QPointF(30, 30));
+}
+
+void TestEditor::sanitizeFileNames() {
+    QCOMPARE(sanitizeFileName(QStringLiteral("a<b>c:d")), QStringLiteral("a_b_c_d"));
+    QCOMPARE(sanitizeFileName(QStringLiteral("shot. . ")), QStringLiteral("shot"));
+    QCOMPARE(sanitizeFileName(QStringLiteral("CON")), QStringLiteral("_CON"));
+    QCOMPARE(sanitizeFileName(QStringLiteral("nul.backup")), QStringLiteral("_nul.backup"));
+    QCOMPARE(sanitizeFileName(QStringLiteral("com1")), QStringLiteral("_com1"));
+    QCOMPARE(sanitizeFileName(QStringLiteral("console")), QStringLiteral("console"));
+    QCOMPARE(sanitizeFileName(QStringLiteral(" ..")), QStringLiteral("screenshot"));
+    QCOMPARE(expandFilenamePattern(QStringLiteral("{yyyy}. "), QDateTime(QDate(2026, 1, 2), QTime(3, 4, 5))),
+             QStringLiteral("2026"));
+}
 
 void TestEditor::undoRedoAddMoveDelete() {
     auto w = makeWindow();

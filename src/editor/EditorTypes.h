@@ -34,6 +34,8 @@ struct ItemProps {
     RedactionStyle redactionStyle = RedactionStyle::Pixelate;
     int pixelSize = 12;
     QColor redactionColor = Qt::black;
+
+    bool operator==(const ItemProps&) const = default;
 };
 
 // Complete, copyable state of one annotation: used by undo commands, copy/paste and the image
@@ -52,6 +54,8 @@ struct ItemState {
     QString matchText;
     QString source;
     QString reason;
+
+    bool operator==(const ItemState&) const = default;
 };
 
 }  // namespace aa::editor

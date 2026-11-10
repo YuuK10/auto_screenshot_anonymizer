@@ -107,7 +107,9 @@ private:
     void callClosing();
     void startAnalysis();
     QToolButton* colorButton(const QString& tip, const std::function<QColor()>& get,
-                             const std::function<void(const QColor&)>& set);
+                             const std::function<void(const QColor&)>& set, bool alpha = true);
+    // Ends inline text editing so the text is committed before an image operation or export.
+    void finishTextEditing();
 
     AppSettings settings_;
     EditorOptions options_;

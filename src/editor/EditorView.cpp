@@ -223,7 +223,13 @@ void EditorView::mouseMoveEvent(QMouseEvent* event) {
         return;
     }
     case Mode::Resize:
-        asAnnot(resizeItem_)->moveHandle(resizeIndex_, resizeItem_->mapFromScene(p));
+        if (!resizeItem_ || resizeItem_->scene() != scene()) {
+            // The item left the scene mid-drag (e.g. Ctrl+Z): abandon the resize.
+            mode_ = Mode::None;
+            resizeItem_ = nullptr;
+        } else {
+            asAnnot(resizeItem_)->moveHandle(resizeIndex_, resizeItem_->mapFromScene(p));
+        }
         event->accept();
         return;
     case Mode::Crop:
@@ -253,8 +259,13 @@ void EditorView::mouseReleaseEvent(QMouseEvent* event) {
         event->accept();
         return;
     case Mode::Resize: {
-        const ItemState after = asAnnot(resizeItem_)->state();
-        window_->push(new SetStatesCommand({{resizeItem_, resizeBefore_, after}}, QStringLiteral("Resize")));
+        if (resizeItem_ && resizeItem_->scene() == scene()) {
+            const ItemState after = asAnnot(resizeItem_)->state();
+            if (!(after == resizeBefore_)) {
+                window_->push(new SetStatesCommand({{resizeItem_, resizeBefore_, after}},
+                                                   QStringLiteral("Resize")));
+            }
+        }
         resizeItem_ = nullptr;
         event->accept();
         return;
@@ -265,7 +276,7 @@ void EditorView::mouseReleaseEvent(QMouseEvent* event) {
         for (const auto& [item, before] : moveBefore_) {
             if (item->scene() != scene()) continue;
             const ItemState after = asAnnot(item)->state();
-            if (after.pos != before.pos) changes.append({item, before, after});
+            if (!(after == before)) changes.append({item, before, after});
         }
         moveBefore_.clear();
         if (!changes.isEmpty()) window_->push(new SetStatesCommand(changes, QStringLiteral("Move")));

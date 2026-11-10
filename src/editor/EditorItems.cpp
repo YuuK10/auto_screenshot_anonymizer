@@ -329,14 +329,22 @@ void ShapeItem::paint(QPainter* painter, const QStyleOptionGraphicsItem*, QWidge
 }
 
 void ShapeItem::paintRedaction(QPainter* painter, bool exporting) {
-    const QRectF local = s_.rect.normalized();
     const ItemProps& pr = s_.props;
-    if (pr.redactionStyle == RedactionStyle::SolidBox) {
-        painter->fillRect(local, pr.redactionColor);
-    } else if (const EditorScene* es = editorScene(this)) {
+    // Snap outward to the pixel grid (floor left/top, ceil right/bottom in scene coordinates)
+    // and paint without antialiasing, so edge pixels are fully covered.
+    const QRect sceneGrid = mapRectToScene(s_.rect.normalized()).toAlignedRect();
+    const QRectF local = mapRectFromScene(QRectF(sceneGrid));
+    QColor solid = pr.redactionColor;
+    solid.setAlpha(255);  // a translucent box would leak the original pixels
+    painter->save();
+    painter->setRenderHint(QPainter::Antialiasing, false);
+    painter->setRenderHint(QPainter::SmoothPixmapTransform, false);
+    bool painted = false;
+    const EditorScene* es = editorScene(this);
+    if (pr.redactionStyle == RedactionStyle::Pixelate && es) {
         // Always sample the BASE image (never a cached render of the scene), so the export
         // is really redacted whatever lies on top.
-        const QRect region = mapRectToScene(local).toAlignedRect().intersected(es->baseImage().rect());
+        const QRect region = sceneGrid.intersected(es->baseImage().rect());
         if (!region.isEmpty()) {
             if (cache_.isNull() || cacheRect_ != region || cacheGeneration_ != es->baseGeneration() ||
                 cachePixelSize_ != pr.pixelSize) {
@@ -346,13 +354,13 @@ void ShapeItem::paintRedaction(QPainter* painter, bool exporting) {
                 cacheGeneration_ = es->baseGeneration();
                 cachePixelSize_ = pr.pixelSize;
             }
-            painter->save();
-            painter->setRenderHint(QPainter::SmoothPixmapTransform, false);
-            painter->setRenderHint(QPainter::Antialiasing, false);
             painter->drawImage(mapRectFromScene(QRectF(region)), cache_);
-            painter->restore();
+            painted = true;
         }
     }
+    // Solid style, and fail-closed fallback when pixelation cannot sample the base image.
+    if (!painted) painter->fillRect(local, solid);
+    painter->restore();
 
     if (!exporting && isDetected()) {
         // Editor-only marker for detected regions: tinted fill + dashed outline.
@@ -433,14 +441,19 @@ void TextItem::keyPressEvent(QKeyEvent* event) {
     QGraphicsTextItem::keyPressEvent(event);
 }
 
-void TextItem::focusOutEvent(QFocusEvent* event) {
-    QGraphicsTextItem::focusOutEvent(event);
+void TextItem::endEditing() {
     if (!isEditing()) return;
     setTextInteractionFlags(Qt::NoTextInteraction);
     QTextCursor c = textCursor();
     c.clearSelection();
     setTextCursor(c);
+    if (hasFocus()) clearFocus();
     if (onEditingFinished) onEditingFinished(this, editStart_);
+}
+
+void TextItem::focusOutEvent(QFocusEvent* event) {
+    QGraphicsTextItem::focusOutEvent(event);
+    endEditing();
 }
 
 void TextItem::mouseDoubleClickEvent(QGraphicsSceneMouseEvent* event) {

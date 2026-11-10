@@ -30,12 +30,15 @@ EditorScene::EditorScene(const QImage& base, QObject* parent) : QGraphicsScene(p
     addItem(cropOverlay_);
 
     base_ = base;
+    // Scene units are image pixels: a HiDPI capture must not be drawn at size / DPR.
+    base_.setDevicePixelRatio(1);
     pixmapItem_->setPixmap(QPixmap::fromImage(base_));
     setSceneRect(QRectF(base_.rect()));
 }
 
 void EditorScene::setBaseImage(const QImage& image) {
     base_ = image;
+    base_.setDevicePixelRatio(1);
     ++generation_;
     pixmapItem_->setPixmap(QPixmap::fromImage(base_));
     setSceneRect(QRectF(base_.rect()));

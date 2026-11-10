@@ -87,6 +87,8 @@ public:
     QGraphicsItem* graphicsItem() override { return this; }
 
     void startEditing();
+    // Ends inline editing (if active) and reports it through onEditingFinished.
+    void endEditing();
     bool isEditing() const;
 
     // True until the item has been committed to the undo stack (new text being typed).
