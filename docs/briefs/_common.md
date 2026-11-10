@@ -4,7 +4,7 @@
   `docs/PLAN.md` sections named in your brief.
 - Build: `powershell -ExecutionPolicy Bypass -File tools/build.ps1 [-Target <t>] [-Test <ctest regex>]`.
   It loads MSVC, configures preset `default` (RelWithDebInfo, static, vcpkg) on first run, and
-  prints only errors. The first configure in a new worktree restores Qt/OpenCV/Clipper2 from the
+  prints only errors. The first configure in a new worktree restores Qt/OpenCV/qtimageformats from the
   vcpkg binary cache (a few minutes). If the log shows Qt being compiled from source
   ("Building qtbase"), stop and report: the cache is broken.
 - Run builds longer than 2 minutes in the background. Never paste full logs.

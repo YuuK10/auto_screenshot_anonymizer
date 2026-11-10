@@ -7,6 +7,7 @@
 #include <QApplication>
 #include <QClipboard>
 #include <QDateTime>
+#include <QDir>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QIcon>
@@ -76,6 +77,7 @@ bool TrayApp::start() {
     menu_->addAction(QStringLiteral("Edit image from clipboard"), this, &TrayApp::editClipboardImage);
     menu_->addSeparator();
     menu_->addAction(QStringLiteral("Settings..."), this, &TrayApp::showSettings);
+    menu_->addAction(QStringLiteral("About AutoAnonymizer..."), this, &TrayApp::showAbout);
     menu_->addSeparator();
     menu_->addAction(QStringLiteral("Exit"), this, &TrayApp::exitApp);
 
@@ -163,6 +165,30 @@ void TrayApp::showSettings() {
     settings_ = s;
     applyHotkeys();
     setStartWithWindows(settings_.startWithWindows);
+}
+
+void TrayApp::showAbout() {
+    // Third-party components linked into the single exe (docs/PLAN.md §5).
+    const QString text = QStringLiteral(
+        "<h3>AutoAnonymizer %1</h3>"
+        "<p>Screenshot tool that detects and redacts sensitive data with OCR, regex rules and an "
+        "optional local Ollama vision model. Personal / internal use.</p>"
+        "<p>Settings: <code>%2</code></p>"
+        "<p><b>Third-party components</b></p>"
+        "<ul>"
+        "<li>Qt %3 (static) &mdash; GNU LGPL v3</li>"
+        "<li>ONNX Runtime &mdash; MIT License</li>"
+        "<li>PaddleOCR models via RapidOCR (PP-OCRv6 det/rec, mobile cls) &mdash; Apache License 2.0</li>"
+        "<li>OpenCV (core, imgproc) &mdash; Apache License 2.0</li>"
+        "<li>Polygon offset ported from Clipper 1 / pyclipper (Angus Johnson) &mdash; Boost Software License 1.0</li>"
+        "<li>libwebp &mdash; BSD 3-Clause License</li>"
+        "<li>libpng &mdash; libpng License; libjpeg-turbo &mdash; IJG and BSD 3-Clause Licenses; "
+        "zlib &mdash; zlib License</li>"
+        "<li>PCRE2 &mdash; BSD 3-Clause License; double-conversion &mdash; BSD 3-Clause License</li>"
+        "</ul>")
+        .arg(QStringLiteral(AA_VERSION), QDir::toNativeSeparators(AppSettings::filePath()).toHtmlEscaped(),
+             QString::fromLatin1(qVersion()));
+    QMessageBox::about(nullptr, QStringLiteral("About AutoAnonymizer"), text);
 }
 
 void TrayApp::showAlreadyRunning() {

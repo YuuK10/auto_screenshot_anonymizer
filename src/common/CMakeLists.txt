@@ -6,6 +6,7 @@ add_library(aa_common STATIC
     EditorApi.h
     CaptureApi.h
     SettingsApi.h
+    FileNames.h FileNames.cpp
 )
 target_include_directories(aa_common PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(aa_common PUBLIC Qt6::Core Qt6::Gui)

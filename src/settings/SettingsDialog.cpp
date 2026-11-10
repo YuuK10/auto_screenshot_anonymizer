@@ -1,7 +1,7 @@
 ﻿#include "SettingsDialog.h"
 
 #include "DetectApi.h"
-#include "EditorOutput.h"
+#include "FileNames.h"
 #include "HotkeyEdit.h"
 #include "HotkeyMatcher.h"
 #include "SettingsApi.h"
@@ -58,7 +58,7 @@ QStringList ruleCategories() {
 }  // namespace
 
 QString previewFileName(const QString& pattern, const QString& format, const QDateTime& time) {
-    return editor::expandFilenamePattern(pattern, time) + QLatin1Char('.') + format;
+    return aa::expandFilenamePattern(pattern, time) + QLatin1Char('.') + format;
 }
 
 QString hotkeyError(const QString& text) {

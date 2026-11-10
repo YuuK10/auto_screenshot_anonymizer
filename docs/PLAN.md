@@ -152,6 +152,9 @@ changed during analysis (crop/scale/expand), discard results and offer to re-run
 - **Quick save** (Ctrl+S) to a configured folder with a filename pattern (default
   `{yyyy}-{MM}-{dd}_{HH}-{mm}-{ss}`), no dialog; **Save as** (Ctrl+Shift+S) opens a dialog.
 - Formats: **PNG** (default) and **JPG** (quality setting).
+- **WebP** (decided with the user on 2026-11-10, after M5): open `.webp` files (Open image, drag &
+  drop) and *Save as* lossless WebP, through vcpkg `qtimageformats[webp]` (static plugin imported
+  in `src/app/CMakeLists.txt`). Quick save keeps PNG/JPG (the `defaultFormat` setting is unchanged).
 - **Copy** to clipboard button (Ctrl+C on canvas with nothing selected, or button).
 - **Open existing image** (tray menu + drag & drop into editor) and **Edit clipboard image** (tray menu).
 - Not requested: project file format for re-editing later.
@@ -236,7 +239,7 @@ prompt they must accept).
 | OCR inference | ONNX Runtime **C API** with the C++ header wrapper in `ORT_API_MANUAL_INIT` mode |
 | ONNX Runtime packaging | Official `onnxruntime-win-x64` release zip (pin version, verify SHA256, CMake FetchContent). `onnxruntime.dll` embedded as a resource in the exe, extracted once to `%LOCALAPPDATA%\AutoAnonymizer\runtime\<ort-version>\`, loaded with `LoadLibraryW`, then `GetProcAddress("OrtGetApiBase")` → `Ort::InitApi(api)`. Only that one export is needed, so no import library / delay-load. Rationale: a static ONNX Runtime build is very heavy (protobuf, abseil…). |
 | OCR models | The three `.onnx` files above, embedded as Qt resources; sessions created from memory (`CreateSessionFromArray`). Licence: PaddleOCR models Apache-2.0 |
-| OCR image ops | OpenCV static, **core + imgproc only** (resize, `findContours`, `minAreaRect`, `getPerspectiveTransform`, `warpPerspective`) + **Clipper2** for polygon unclip |
+| OCR image ops | OpenCV static, **core + imgproc only** (resize, `findContours`, `minAreaRect`, `getPerspectiveTransform`, `warpPerspective`); polygon unclip = port of pyclipper's (Clipper 1) round offset for exact parity (Clipper2 was planned, unused, dropped after M5) |
 | Regex | `QRegularExpression` (PCRE2) with `UseUnicodePropertiesOption` so `\w` matches Python's Unicode `\w`; `(?i)` and lookbehinds work in PCRE2 |
 | HTTP / JSON | `QNetworkAccessManager` (plain HTTP to localhost, no TLS needed) for Ollama `/api/chat` and `/api/tags`; `QJsonDocument` |
 | Win32 | `SetWindowsHookExW(WH_KEYBOARD_LL)`, `BitBlt` of the virtual desktop, `EnumWindows` / child windows + `DwmGetWindowAttribute(DWMWA_EXTENDED_FRAME_BOUNDS / DWMWA_CLOAKED)`, HKCU Run key |
@@ -248,7 +251,9 @@ Expected exe ≈ 60–70 MB (Qt ≈ 20, OpenCV ≈ 5, ORT ≈ 12, models ≈ 32)
 ORT sessions are created lazily / warmed up in a background thread after startup.
 
 Third-party licences to show in the About dialog: Qt (LGPL-3), OpenCV (Apache-2.0),
-ONNX Runtime (MIT), PaddleOCR models (Apache-2.0), Clipper2 (Boost Software License).
+ONNX Runtime (MIT), PaddleOCR models (Apache-2.0), Clipper 1 / pyclipper offset port (Boost
+Software License), libwebp (BSD-3-Clause) and the small Qt dependencies (libpng, libjpeg-turbo,
+zlib, PCRE2, double-conversion). Implemented in the tray menu "About AutoAnonymizer...".
 
 ---
 
@@ -491,6 +496,7 @@ worktrees/branches are merged and can be removed. Check a running agent: `git lo
 | 2026-11-10 | M1 + M2 manual check | Done | User ran the capture + editor checklist (Next steps 2) on `build/default/bin/AutoAnonymizer.exe` from `a96df66`: "everything seems to work properly". No bug logged; the user reports issues found later in normal use. |
 | 2026-11-10 | M4 + M5 | Review | Agents finished (M4: `747f359`, `739b3e2`, `28b84e1`, `test_analysis` 12 cases pass; M5: `d898715`, `0a22377`, `test_settings` 8 cases pass, release exe 69.7 MB, system DLLs only). Sonnet reviews: M4 0 blocking (exit-time thread join, stack QMessageBox during editor close, "Cancelling..." overwritten, fallback button with 0 boxes); M5 1 bug (release script accepted a dynamic CRT because `vcruntime140.dll` is in System32) + risks (model-list thread not joined at exit, bare-key hotkeys accepted, dumpbin exit code unchecked, hook removal on hide). Fixes sent back to both agents. Open for the orchestrator: `aa_settings` uses the editor-internal `expandFilenamePattern` (`src/editor/EditorOutput.h`); move it to `src/common` later. Not done from §7 M5: About dialog with licences, `docs/BUILD.md`, `docs/USER_GUIDE.md`. |
 | 2026-11-10 | M4 + M5 | **Merged** | M4 merged first (2085ecd; review fixes 3dc4f3c: `AnalysisWorker::shutdownAll` cancels and joins detection threads on `aboutToQuit` (3 s total), heap message boxes guarded by `QPointer`, "Cancelling..." kept, error with no boxes shows OK only). Then M5 (550c16f; review fixes 79d901c: release script rejects `vcruntime*`/`msvcp*`/`concrt*`/`vccorlib*`/`msvcr*`/`ucrtbase*` and checks the dumpbin exit code; hotkeys validated with `capture::parseHotkey`, a bare key only for PrintScreen/F1–F24; model-list thread joined at quit, 2 s; HotkeyEdit hook removed on hide/done; `aa_editor`/`aa_capture` linked PRIVATE). Pitfall: my `a96df66` CMake edit raced with the first configure, so `test_analysis` was not registered until `tools/build.ps1 -Reconfigure`; after a CMake change, check the test count. Orchestrator commit 6cdaf56 (`src/app/`): `aa::installAnalysisHandler()` in `main.cpp`, app links `aa_analysis` + `Qt6::Concurrent`, `aa::warmUpDetector()` on a QtConcurrent thread joined on `aboutToQuit`, tray-menu/tray-click captures delayed 200 ms (hotkeys immediate). Full `ctest` 15/15 pass, 0 warnings. App starts; working set 135 MB once the warm-up has loaded ORT + models (plan estimated 30–50 MB idle before models). Release exe by agent E: 69.7 MB, system DLLs only. Not verified: Analyze/auto-analyze/Settings/tray Exit by hand (part of Next steps 6). |
+| 2026-11-10 | Cleanups | Done | User chose all cleanups and **WebP support** (§3.13). `vcpkg.json`: `clipper2` removed, `qtimageformats` (webp feature only) added; only libwebp + qtimageformats were built (qtbase restored, not rebuilt); `src/app/CMakeLists.txt` imports `Qt6::QWebpPlugin` (configure fails if missing). Editor *Save as* offers lossless WebP (`writeImage` quality 100); `AutoAnonymizer.exe --detect-json samples/burp-request-pro-1200w-1200w.webp --no-ai` now reads the WebP sample (exit 0). `expandFilenamePattern`/`sanitizeFileName` moved to `src/common/FileNames.{h,cpp}` (editor keeps them via `using`; settings no longer links `aa_editor`). Tray menu *About AutoAnonymizer...* with version, settings path and third-party licences. New `docs/BUILD.md`, `docs/USER_GUIDE.md`; README points to them. Pitfall: a full relink of all test executables hit `LNK1102: out of memory` (free commit 7.3 GB while Ollama held 4.5 GB); `$env:CMAKE_BUILD_PARALLEL_LEVEL='4'` before `tools/build.ps1` fixed it. Full `ctest` 15/15 pass, 0 warnings. Not verified: WebP save and the About dialog by hand (Next steps 6). |
 | 2026-11-10 | M2 + M1 | Merged | Editor then capture merged into the feature branch before detect (M3 still running; contracts are frozen, so the order does not matter). Sonnet reviews done; fixes applied by the agents (capture 5f21e68: hotkey callback after uninstall, GDI null checks, child-window cap/clipping; editor 6caed9a: base image DPR forced to 1, opaque solid boxes, redaction rect snapped outward without antialiasing, fail-closed pixelate, text committed before image ops, filename sanitizing). Orchestrator fix: `src/app/Autostart.cpp` Run-key path used invalid escapes (now a raw string). Full `ctest`: 5/5 pass, 0 warnings. Not tested yet: UI driven by hand (overlay, drawing, handles, crop Enter/Esc, drop). Review notes left for the manual check: Win/Alt hotkey release side effects, injected PrtSc events are swallowed, overlay Esc focus if SetForegroundWindow fails, mixed-DPI loupe offsets, own windows visible in the frozen grab. |
 | 2026-11-10 | Test harness | Done | vcpkg static qtbase has no `offscreen` platform plugin: QTEST_MAIN tests hung. `aa_add_test` now imports `Qt6::QMinimalIntegrationPlugin` and sets `QT_QPA_PLATFORM=minimal`; guard test `test_gui_platform`. Agent A open points for the manual check: Esc focus on the overlay, mixed-DPI mapping, loupe at monitor edges; TrayApp should delay the grab after a tray-menu click (menu fade may be captured). |
 | 2026-11-10 | M0 | **Done** | Dependencies built (static Qt 6.11.3, OpenCV 4.14.0, Clipper2 2.0.1). App builds; `test_common` passes (7 tests). `AutoAnonymizer.exe` (RelWithDebInfo, no OCR models yet) = 31.7 MB, depends on system DLLs only (`icuuc.dll` is the Windows ICU forwarder in System32), idle RAM 23 MB, runs from an empty folder, single instance works (second launch exits with code 0). Fixes during M0: `tools/build.ps1` (VS dev shell overrides `VCPKG_ROOT`; PS 5.1 native stderr), tests use `QT_QPA_PLATFORM=offscreen` (QTEST_GUILESS_MAIN rejects `-platform`), settings file moved to `%APPDATA%` with INI section `[app]` instead of `general`. Not verified by Claude: clicking the tray menu entries (stub capture/editor). |
@@ -498,9 +504,8 @@ worktrees/branches are merged and can be removed. Check a running agent: `git lo
 ### Next steps
 
 Always kept current (rule in `CLAUDE.md` → "Documentation duty"). Do them in this order.
-Last updated: 2026-11-10, steps 1–4 done: M4 + M5 merged, app wired (6cdaf56), 15/15 tests
-pass. Next: step 5 (optional cleanups, ask the user), then step 6 (verification). Start a NEW
-session for them (context is large).
+Last updated: 2026-11-10, steps 1–5 done (M4 + M5 merged, cleanups + WebP done), 15/15 tests
+pass. Next: step 6 (verification) in a NEW session (this context is large).
 
 1. **Orient (new session) — done for M4–M5.** Read `CLAUDE.md` and this whole file. Work on the feature branch
    (`git log --oneline -3`: latest commit is the "M1-M3 merged" progress-log commit).
@@ -524,14 +529,9 @@ session for them (context is large).
    link `aa_analysis` in `src/app/CMakeLists.txt`, start `aa::warmUpDetector()` on a
    background thread after startup, and add a short delay (≈ 200 ms) before a capture started
    from the tray menu (menu fade-out would be captured; reported by agent A).
-5. **Optional cleanups and M5 leftovers (orchestrator; ask the user which ones):**
-   - drop `clipper2` from `vcpkg.json` (unused; changes the vcpkg ABI, so the first configure
-     after it re-resolves packages; Qt must still be restored from the cache, not rebuilt);
-   - WebP support (vcpkg `qtimageformats` with the webp feature) — user decision;
-   - move `expandFilenamePattern` from `src/editor/EditorOutput.h` to `src/common` (settings
-     currently includes an editor-internal header);
-   - §7 M5 items not in the agent brief: About dialog with the §5 licences (tray menu, `src/app/`),
-     `docs/BUILD.md`, `docs/USER_GUIDE.md`, README update.
+5. **Optional cleanups and M5 leftovers — done** (see History "Cleanups"): clipper2 dropped,
+   WebP added, `FileNames.{h,cpp}` in `src/common`, About dialog, `docs/BUILD.md`,
+   `docs/USER_GUIDE.md`, README.
 6. **Verification** (§8): full `ctest` (15 tests), `py -3.13 python/compare_detection.py`,
    release build with `powershell -ExecutionPolicy Bypass -File scripts/build-release.ps1`
    (writes `dist/AutoAnonymizer.exe`, prints size and `dumpbin /dependents`; agent E measured
@@ -539,4 +539,6 @@ session for them (context is large).
    button with Ollama running and stopped (fallback "Use OCR + rules results"), Cancel, crop
    during an analysis (re-run question), auto-analyze setting, every Settings tab (hotkey field
    records PrtSc, model list Refresh, regex tester), tray-menu capture does not show the menu,
-   tray Exit returns quickly while an analysis runs.
+   tray Exit returns quickly while an analysis runs; open a `.webp` file and *Save as* WebP; tray
+   *About AutoAnonymizer...*. If linking runs out of memory, set `$env:CMAKE_BUILD_PARALLEL_LEVEL='4'`
+   before the build script.

@@ -28,6 +28,7 @@ public slots:
     void openImageFile();
     void editClipboardImage();
     void showSettings();
+    void showAbout();
     void showAlreadyRunning();
     void exitApp();
 

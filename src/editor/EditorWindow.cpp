@@ -651,12 +651,17 @@ void EditorWindow::saveAs() {
     QString selected = jpg ? jpgFilter : pngFilter;
     const QString name = expandFilenamePattern(settings_.filenamePattern, QDateTime::currentDateTime()) +
                          (jpg ? QStringLiteral(".jpg") : QStringLiteral(".png"));
-    QString path = QFileDialog::getSaveFileName(this, QStringLiteral("Save as"), QDir(folder).filePath(name),
-                                                pngFilter + QStringLiteral(";;") + jpgFilter, &selected);
+    const QString webpFilter = QStringLiteral("WebP image, lossless (*.webp)");
+    QString path = QFileDialog::getSaveFileName(
+        this, QStringLiteral("Save as"), QDir(folder).filePath(name),
+        pngFilter + QStringLiteral(";;") + jpgFilter + QStringLiteral(";;") + webpFilter, &selected);
     if (path.isEmpty()) return;
     const QString suffix = QFileInfo(path).suffix().toLower();
-    if (suffix != QLatin1String("png") && suffix != QLatin1String("jpg") && suffix != QLatin1String("jpeg")) {
-        path += selected == jpgFilter ? QStringLiteral(".jpg") : QStringLiteral(".png");
+    if (suffix != QLatin1String("png") && suffix != QLatin1String("jpg") && suffix != QLatin1String("jpeg") &&
+        suffix != QLatin1String("webp")) {
+        path += selected == jpgFilter    ? QStringLiteral(".jpg")
+                : selected == webpFilter ? QStringLiteral(".webp")
+                                         : QStringLiteral(".png");
     }
     if (saveTo(path)) afterOutput();
 }

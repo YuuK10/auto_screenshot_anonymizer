@@ -9,10 +9,14 @@
       "features": ["gui", "widgets", "network", "png", "jpeg", "concurrent", "testlib", "pcre2", "doubleconversion", "thread"]
     },
     {
+      "name": "qtimageformats",
+      "default-features": false,
+      "features": ["webp"]
+    },
+    {
       "name": "opencv4",
       "default-features": false,
       "features": ["intrinsics"]
-    },
-    "clipper2"
+    }
   ]
 }

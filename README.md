@@ -1,11 +1,21 @@
 # Auto Anonymizer
 
-> **Status:** this Python CLI (now in `python/`) is the reference implementation. A native
-> Windows screenshot app in C++ / Qt 6 is being built from it: see [docs/PLAN.md](docs/PLAN.md)
-> and [CLAUDE.md](CLAUDE.md).
-
 Redacts sensitive information (names, national registry numbers, addresses, phones, emails,
 cookies, auth tokens, IPs, ...) in screenshots of apps, HTTP requests/responses, terminals, etc.
+
+This repository holds two implementations of the same pipeline:
+
+- **AutoAnonymizer.exe** — native Windows screenshot app in C++ / Qt 6 (single portable exe):
+  PrintScreen → region / window / screen capture → editor with annotation tools and
+  one-click OCR + AI redaction → copy or save; lives in the tray.
+  - Using it: [docs/USER_GUIDE.md](docs/USER_GUIDE.md)
+  - Building it: [docs/BUILD.md](docs/BUILD.md) (release exe: `scripts/build-release.ps1` →
+    `dist/AutoAnonymizer.exe`)
+  - Design, decisions and progress: [docs/PLAN.md](docs/PLAN.md), [CLAUDE.md](CLAUDE.md)
+- **Python CLI** (`python/`) — the reference implementation and test oracle of the app,
+  documented below.
+
+The rest of this README describes the Python CLI.
 
 ## How it works
 
