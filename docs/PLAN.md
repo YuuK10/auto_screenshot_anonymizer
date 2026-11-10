@@ -466,15 +466,15 @@ One line per package while it runs. A new session uses this table to resume afte
 | M1-capture (agent A) | `docs/briefs/M1-capture.md` | `worktree-agent-a04a72d72d9c6a949` | `.claude/worktrees/agent-a04a72d72d9c6a949` | **merged** (c5bfb9d..5f21e68; test_hotkeys + test_snapping pass) |
 | M2-editor (agent B) | `docs/briefs/M2-editor.md` | `worktree-agent-a4282106e6fe5a9b9` | `.claude/worktrees/agent-a4282106e6fe5a9b9` | **merged** (ad74c1c, 8fd1926, review fixes 6caed9a; test_editor 21/21 pass) |
 | M3-detect (agent C) | `docs/briefs/M3-detect.md` | `worktree-agent-a7be086ec26cfe8ff` | `.claude/worktrees/agent-a7be086ec26cfe8ff` | **merged** (bdeeafa, 9b5e108, f45b710, 092a4a9, review fixes 6679f56; 8 detect tests pass; PARITY OK) |
-| M4-integration (agent D) | `docs/briefs/M4-integration.md` | `worktree-agent-a84c0b3a60ff825f1` | `.claude/worktrees/agent-a84c0b3a60ff825f1` | running (started from `a96df66`) |
-| M5-settings (agent E) | `docs/briefs/M5-settings.md` | `worktree-agent-ab78471a3d6a411d9` | `.claude/worktrees/agent-ab78471a3d6a411d9` | running (started from `a96df66`) |
+| M4-integration (agent D) | `docs/briefs/M4-integration.md` | `worktree-agent-a84c0b3a60ff825f1` | `.claude/worktrees/agent-a84c0b3a60ff825f1` | **merged** (747f359, 739b3e2, 28b84e1, review fixes 3dc4f3c; merge 2085ecd; test_analysis 15 cases pass) |
+| M5-settings (agent E) | `docs/briefs/M5-settings.md` | `worktree-agent-ab78471a3d6a411d9` | `.claude/worktrees/agent-ab78471a3d6a411d9` | **merged** (d898715, 0a22377, review fixes 79d901c; merge 550c16f; test_settings 10 cases pass) |
 
 Feature branch (orchestrator) for M4–M5: `claude/m4-m5-6bad21`, worktree
 `.claude/worktrees/m4-m5-6bad21`, cut from `claude/ai-screenshot-app-continue-45269f` (`92b9ad4`)
 and pushed with `git push origin HEAD:claude/ai-screenshot-app-0502e3` (the project's feature
 branch on GitHub; it is checked out in another local worktree, so never check it out here).
-M1–M3 agents started from commit `6390add`; their three worktrees/branches are merged and can be
-removed. Check a running agent: `git log --oneline a96df66..<branch>` and
+M1–M3 agents started from commit `6390add`, M4–M5 agents from `a96df66`; all five agent
+worktrees/branches are merged and can be removed. Check a running agent: `git log --oneline a96df66..<branch>` and
 `git -C <worktree path> status --short`; restart with the resume procedure in `CLAUDE.md`.
 
 ### History
@@ -490,6 +490,7 @@ removed. Check a running agent: `git log --oneline a96df66..<branch>` and
 | 2026-11-10 | M4 + M5 | Started | New session (worktree `m4-m5-6bad21`). `tools/build.ps1 -Test .` in a fresh worktree: 16 packages restored from the cache, 0 warnings, 13/13 pass. Orchestrator commit `a96df66`: root `CMakeLists.txt` adds `src/editor/analysis` and `tests/CMakeLists.txt` adds `tests/editor/analysis` when present (agent D owns neither file); M4 brief got build-wiring notes. Agents D (M4) and E (M5) launched from `a96df66`. User chose to do the manual check of M1 + M2 (Next steps 2) in parallel with the agents. |
 | 2026-11-10 | M1 + M2 manual check | Done | User ran the capture + editor checklist (Next steps 2) on `build/default/bin/AutoAnonymizer.exe` from `a96df66`: "everything seems to work properly". No bug logged; the user reports issues found later in normal use. |
 | 2026-11-10 | M4 + M5 | Review | Agents finished (M4: `747f359`, `739b3e2`, `28b84e1`, `test_analysis` 12 cases pass; M5: `d898715`, `0a22377`, `test_settings` 8 cases pass, release exe 69.7 MB, system DLLs only). Sonnet reviews: M4 0 blocking (exit-time thread join, stack QMessageBox during editor close, "Cancelling..." overwritten, fallback button with 0 boxes); M5 1 bug (release script accepted a dynamic CRT because `vcruntime140.dll` is in System32) + risks (model-list thread not joined at exit, bare-key hotkeys accepted, dumpbin exit code unchecked, hook removal on hide). Fixes sent back to both agents. Open for the orchestrator: `aa_settings` uses the editor-internal `expandFilenamePattern` (`src/editor/EditorOutput.h`); move it to `src/common` later. Not done from §7 M5: About dialog with licences, `docs/BUILD.md`, `docs/USER_GUIDE.md`. |
+| 2026-11-10 | M4 + M5 | **Merged** | M4 merged first (2085ecd; review fixes 3dc4f3c: `AnalysisWorker::shutdownAll` cancels and joins detection threads on `aboutToQuit` (3 s total), heap message boxes guarded by `QPointer`, "Cancelling..." kept, error with no boxes shows OK only). Then M5 (550c16f; review fixes 79d901c: release script rejects `vcruntime*`/`msvcp*`/`concrt*`/`vccorlib*`/`msvcr*`/`ucrtbase*` and checks the dumpbin exit code; hotkeys validated with `capture::parseHotkey`, a bare key only for PrintScreen/F1–F24; model-list thread joined at quit, 2 s; HotkeyEdit hook removed on hide/done; `aa_editor`/`aa_capture` linked PRIVATE). Pitfall: my `a96df66` CMake edit raced with the first configure, so `test_analysis` was not registered until `tools/build.ps1 -Reconfigure`; after a CMake change, check the test count. Orchestrator commit 6cdaf56 (`src/app/`): `aa::installAnalysisHandler()` in `main.cpp`, app links `aa_analysis` + `Qt6::Concurrent`, `aa::warmUpDetector()` on a QtConcurrent thread joined on `aboutToQuit`, tray-menu/tray-click captures delayed 200 ms (hotkeys immediate). Full `ctest` 15/15 pass, 0 warnings. App starts; working set 135 MB once the warm-up has loaded ORT + models (plan estimated 30–50 MB idle before models). Release exe by agent E: 69.7 MB, system DLLs only. Not verified: Analyze/auto-analyze/Settings/tray Exit by hand (part of Next steps 6). |
 | 2026-11-10 | M2 + M1 | Merged | Editor then capture merged into the feature branch before detect (M3 still running; contracts are frozen, so the order does not matter). Sonnet reviews done; fixes applied by the agents (capture 5f21e68: hotkey callback after uninstall, GDI null checks, child-window cap/clipping; editor 6caed9a: base image DPR forced to 1, opaque solid boxes, redaction rect snapped outward without antialiasing, fail-closed pixelate, text committed before image ops, filename sanitizing). Orchestrator fix: `src/app/Autostart.cpp` Run-key path used invalid escapes (now a raw string). Full `ctest`: 5/5 pass, 0 warnings. Not tested yet: UI driven by hand (overlay, drawing, handles, crop Enter/Esc, drop). Review notes left for the manual check: Win/Alt hotkey release side effects, injected PrtSc events are swallowed, overlay Esc focus if SetForegroundWindow fails, mixed-DPI loupe offsets, own windows visible in the frozen grab. |
 | 2026-11-10 | Test harness | Done | vcpkg static qtbase has no `offscreen` platform plugin: QTEST_MAIN tests hung. `aa_add_test` now imports `Qt6::QMinimalIntegrationPlugin` and sets `QT_QPA_PLATFORM=minimal`; guard test `test_gui_platform`. Agent A open points for the manual check: Esc focus on the overlay, mixed-DPI mapping, loupe at monitor edges; TrayApp should delay the grab after a tray-menu click (menu fade may be captured). |
 | 2026-11-10 | M0 | **Done** | Dependencies built (static Qt 6.11.3, OpenCV 4.14.0, Clipper2 2.0.1). App builds; `test_common` passes (7 tests). `AutoAnonymizer.exe` (RelWithDebInfo, no OCR models yet) = 31.7 MB, depends on system DLLs only (`icuuc.dll` is the Windows ICU forwarder in System32), idle RAM 23 MB, runs from an empty folder, single instance works (second launch exits with code 0). Fixes during M0: `tools/build.ps1` (VS dev shell overrides `VCPKG_ROOT`; PS 5.1 native stderr), tests use `QT_QPA_PLATFORM=offscreen` (QTEST_GUILESS_MAIN rejects `-platform`), settings file moved to `%APPDATA%` with INI section `[app]` instead of `general`. Not verified by Claude: clicking the tray menu entries (stub capture/editor). |
@@ -497,8 +498,9 @@ removed. Check a running agent: `git log --oneline a96df66..<branch>` and
 ### Next steps
 
 Always kept current (rule in `CLAUDE.md` → "Documentation duty"). Do them in this order.
-Last updated: 2026-11-10, steps 1–3 done (manual check passed); M4 + M5 agents applying review
-fixes (see History "M4 + M5 Review"). Next: step 4 when both agents report.
+Last updated: 2026-11-10, steps 1–4 done: M4 + M5 merged, app wired (6cdaf56), 15/15 tests
+pass. Next: step 5 (optional cleanups, ask the user), then step 6 (verification). Start a NEW
+session for them (context is large).
 
 1. **Orient (new session) — done for M4–M5.** Read `CLAUDE.md` and this whole file. Work on the feature branch
    (`git log --oneline -3`: latest commit is the "M1-M3 merged" progress-log commit).
@@ -517,13 +519,24 @@ fixes (see History "M4 + M5 Review"). Next: step 4 when both agents report.
    worktrees start from `main`, see `CLAUDE.md`), then the brief
    (`docs/briefs/M4-integration.md`, `docs/briefs/M5-settings.md`) + `docs/briefs/_common.md`.
    Fill the "Running work packages" table right after launching; commit + push.
-4. **Merge M4 and M5** (Sonnet review first, `tools/build.ps1 -Test .` after each merge), then
+4. **Merge M4 and M5 — done (2085ecd, 550c16f, app wiring 6cdaf56).** (Sonnet review first, `tools/build.ps1 -Test .` after each merge), then
    in `src/app/`: call `installAnalysisHandler()` (name reported by agent D) in `main.cpp`,
    link `aa_analysis` in `src/app/CMakeLists.txt`, start `aa::warmUpDetector()` on a
    background thread after startup, and add a short delay (≈ 200 ms) before a capture started
    from the tray menu (menu fade-out would be captured; reported by agent A).
-5. **Optional cleanups (orchestrator):** drop `clipper2` from `vcpkg.json` (unused); decide with
-   the user whether to add WebP support (vcpkg `qtimageformats` with the webp feature).
-6. **Verification** (§8): full `ctest`, `py -3.13 python/compare_detection.py`, release build
-   with `scripts/build-release.ps1` (check size vs 60–70 MB), portable-exe check
-   (`dumpbin /dependents`), manual end-to-end checklist.
+5. **Optional cleanups and M5 leftovers (orchestrator; ask the user which ones):**
+   - drop `clipper2` from `vcpkg.json` (unused; changes the vcpkg ABI, so the first configure
+     after it re-resolves packages; Qt must still be restored from the cache, not rebuilt);
+   - WebP support (vcpkg `qtimageformats` with the webp feature) — user decision;
+   - move `expandFilenamePattern` from `src/editor/EditorOutput.h` to `src/common` (settings
+     currently includes an editor-internal header);
+   - §7 M5 items not in the agent brief: About dialog with the §5 licences (tray menu, `src/app/`),
+     `docs/BUILD.md`, `docs/USER_GUIDE.md`, README update.
+6. **Verification** (§8): full `ctest` (15 tests), `py -3.13 python/compare_detection.py`,
+   release build with `powershell -ExecutionPolicy Bypass -File scripts/build-release.ps1`
+   (writes `dist/AutoAnonymizer.exe`, prints size and `dumpbin /dependents`; agent E measured
+   69.7 MB), portable-exe check, manual end-to-end checklist (§8), including for M4/M5: Analyze
+   button with Ollama running and stopped (fallback "Use OCR + rules results"), Cancel, crop
+   during an analysis (re-run question), auto-analyze setting, every Settings tab (hotkey field
+   records PrtSc, model list Refresh, regex tester), tray-menu capture does not show the menu,
+   tray Exit returns quickly while an analysis runs.
