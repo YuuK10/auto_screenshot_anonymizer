@@ -10,9 +10,13 @@
 namespace aa {
 namespace {
 
-// Delivers the result on the GUI thread after the current event.
+// True from startCapture until the result is delivered or the overlay is cancelled.
+bool g_inProgress = false;
+
+// Delivers the result on the GUI thread after the current event, then ends the capture.
 void deliver(const QImage& image, const std::function<void(const QImage&)>& onCaptured) {
     QTimer::singleShot(0, qApp, [image, onCaptured] {
+        g_inProgress = false;
         if (onCaptured && !image.isNull()) onCaptured(image);
     });
 }
@@ -21,6 +25,9 @@ void deliver(const QImage& image, const std::function<void(const QImage&)>& onCa
 
 void startCapture(CaptureMode mode, const CaptureOptions& options,
                   std::function<void(const QImage&)> onCaptured) {
+    if (g_inProgress) return;  // a capture (e.g. an open overlay) is already running
+    g_inProgress = true;
+
     if (mode == CaptureMode::FullScreen) {
         deliver(capture::grabScreenRect(capture::monitorUnderCursor()), onCaptured);
         return;
@@ -40,7 +47,10 @@ void startCapture(CaptureMode mode, const CaptureOptions& options,
                          session->deleteLater();
                          deliver(image, onCaptured);
                      });
-    QObject::connect(session, &capture::RegionSession::cancelled, session, [session] { session->deleteLater(); });
+    QObject::connect(session, &capture::RegionSession::cancelled, session, [session] {
+        session->deleteLater();
+        g_inProgress = false;
+    });
     session->show();
 }
 
