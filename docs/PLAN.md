@@ -1,0 +1,457 @@
+# Auto Anonymizer Screenshot App — Project Plan and Decision Record
+
+This document is the single source of truth for turning the existing Python CLI into a native
+Windows screenshot application. It records every requirement, every decision taken with the
+user (with the reasoning and rejected alternatives), the environment state, the architecture, the
+milestones and the verification steps. A new session must be able to continue the work from this
+file alone.
+
+- Plan written: 2026-11-10
+- Branch where this was planned: `claude/ai-screenshot-app-0502e3`
+- Status: **planning finished and approved by the user. No implementation started yet.**
+  See [§10 Progress log](#10-progress-log) and keep it updated.
+
+---
+
+## 1. Original request (user's words, summarised faithfully)
+
+Turn the working anonymizer script into a real AI-powered screenshot app:
+
+1. Pressing **PrintScreen** lets the user select an area of the screen (like Greenshot).
+2. A window opens with basic editing features: **resize, blur, draw a frame or a rectangle with a
+   choice of color, draw lines, draw arrows, write text**.
+3. The **exact same OCR + AI sensitive-data analysis** as the script is available in the app:
+   triggered by a **button** in the screenshot window, or **automatically after each capture** if
+   enabled in the settings.
+4. The user can **copy the image to the clipboard** with a button, or **save it to disk**.
+5. While the app runs (ready to take screenshots), a **system tray icon** is present. The user
+   closes the app from that tray icon.
+
+---
+
+## 2. Existing code (starting point)
+
+Repository root contains a working Python CLI (commit `d79353f Add screenshot auto-anonymizer`):
+
+| File | Role | Lines |
+|---|---|---|
+| `anonymize.py` | CLI entry point (argparse, input/output, calls pipeline) | 173 |
+| `auto_anonymizer/config.py` | Defaults + env vars + `SENSITIVE_CATEGORIES` list | 35 |
+| `auto_anonymizer/models.py` | `Box` (x0,y0,x1,y1, category, text, source, reason, enabled; `normalized`, `padded`, `area`, `overlaps`, `contains_point`), `Word`, `OcrLine` | 64 |
+| `auto_anonymizer/ocr.py` | RapidOCR wrapper: 24 px border (filled with pixel (0,0) color), `return_word_box=True`, line sort `(round(y0/8), x0)`, `_word_spans`, `span_to_box` (char-ratio interpolation inside word boxes) | 102 |
+| `auto_anonymizer/rules.py` | 12 regex rules (email, JWT, bearer/basic/token, key=value secrets, `*_TOKEN=`, known key formats, PEM private key, Cookie/Set-Cookie, Belgian national number, IBAN, card number, phone with 9–15 digits check, IPv4) | 51 |
+| `auto_anonymizer/detect.py` | Prompt (`_GUIDE`), JSON schema, `_parse_json`, `_norm_category`, `_find_spans` (exact → whitespace-insensitive → difflib fuzzy ≥ 0.7), repeated-value propagation (≥ 4 chars), AI regions in 0–1000 normalized `[y0,x0,y1,x1]`, 2 attempts on invalid JSON | 276 |
+| `auto_anonymizer/redact.py` | `merge_boxes` / `_same_spot` (≥ 80 % overlap or same row ≥ 70 % vertical overlap), pixelate (BOX downscale + NEAREST upscale), solid box | 80 |
+| `auto_anonymizer/providers/` | `VisionProvider` base, registry, `OllamaProvider` (`/api/chat`, `format`=schema, temperature 0, `num_ctx` 32768, `think` flag, `keep_alive` 5m, streaming when verbose) | 145 |
+| `auto_anonymizer/preview.py` | Tkinter review window (toggle/draw/delete boxes, Space preview) | 171 |
+| `auto_anonymizer/image_io.py` | Load file/clipboard, save file/clipboard (pywin32) | 65 |
+| `samples/` | Synthetic test screenshots + `make_samples.py` | — |
+
+Defaults (from `config.py`): provider `ollama`, model `gemma4:e4b`, host `http://localhost:11434`,
+mode `pixelate`, pixel size 12, box color `black`, padding 4, max side 1600, timeout 600 s.
+
+These Python files are the **functional specification** for the C++ port (§7 M3).
+
+---
+
+## 3. Decisions (all confirmed by the user)
+
+### 3.1 Technology stack — **C++ with Qt 6**, not Python
+
+Discussion that led to it:
+
+- First proposal was Python + PySide6 (reuse pipeline as is). The user asked whether it is good for
+  extensibility, performance and customization, and whether it can be a portable exe.
+  Answer given: yes to all three, but a Python build is 150–250 MB, uses 150–250 MB RAM idle and
+  starts in 2–3 s. Single exe possible with Nuitka `--onefile` (with `--onefile-tempdir-spec` to
+  unpack once) or PyInstaller.
+- The user then asked whether a C++ app would be better to get a smaller portable exe.
+  Comparison given:
+
+  | Option | Size | Idle RAM | Startup |
+  |---|---|---|---|
+  | Python + PySide6 + RapidOCR (Nuitka) | 150–250 MB | 150–250 MB | 2–3 s |
+  | C++ Qt 6 + ONNX Runtime + RapidOCR models | 45–70 MB | 30–50 MB | < 0.5 s |
+  | C++ Qt 6 + Windows built-in OCR | 20–25 MB | 20–40 MB | < 0.5 s |
+
+  Key points: the size gain comes from dropping Python/numpy/PySide; ONNX Runtime + models weigh
+  the same in both. The hard part of the port is OCR (DBNet post-processing, CTC decoding, word
+  boxes), which `rapidocr` hides. Prompt iteration is slower in C++. The Python plugin system
+  (`--provider-module`) is lost.
+- **User choice: C++ Qt 6 + ONNX Runtime + same RapidOCR models** (same OCR quality as today).
+  Windows built-in OCR (`Windows.Media.Ocr`) is **not** in scope; it may be added later as an
+  optional lightweight engine.
+
+### 3.2 Packaging — **single portable `.exe`**
+
+- Audience: **personal / internal use** (no public distribution). Therefore **static Qt** linking
+  is fine (LGPL relink obligation only matters on distribution).
+- No installer. Settings in `%APPDATA%\AutoAnonymizer\settings.ini`.
+
+### 3.3 Platform — **Windows only** (Windows 11 Home is the dev machine)
+
+Allows Win32-specific code: low-level keyboard hook, window snapping, DWM bounds, HKCU Run key.
+
+### 3.4 AI backends
+
+- **Local Ollama** (as today, default model `gemma4:e4b`).
+- **OCR + regex rules only** mode (no AI) selectable in settings.
+- Not in scope: OpenAI-compatible endpoints, Claude API.
+
+### 3.5 PrintScreen handling — **low-level keyboard hook + configurable hotkeys**
+
+Windows 11 maps PrtSc to the Snipping Tool by default. The app installs `WH_KEYBOARD_LL`, swallows
+the key while running (no need to change the Windows setting), and hotkeys are rebindable in the
+settings. Defaults: `PrtSc` = region, `Ctrl+PrtSc` = full screen (monitor under cursor),
+`Shift+PrtSc` = all monitors.
+
+### 3.6 Capture modes
+
+- Region drag-select (always).
+- **Window snapping on hover** (Greenshot-like: highlight window/control under cursor, click = capture it).
+- **Full screen** (current monitor) and **all monitors** (whole virtual desktop) — tray menu + hotkeys.
+- **Magnifier loupe + crosshair + pixel coordinates / selection size** during selection.
+- Not requested: repeat last region, delayed capture.
+
+### 3.7 Editor model — **editable objects + undo/redo**
+
+Every annotation stays a selectable object (move, resize, recolor, delete, z-order) until export.
+Flattening happens only on copy/save. `QUndoStack` for everything (including crop/scale/expand).
+
+### 3.8 Editor tools
+
+- Frame (outline rectangle), filled rectangle, **ellipse**, line, arrow, **freehand pen**, text,
+  redaction ("blur").
+- Color choice for strokes/fills; line width; font for text.
+- Not requested: highlighter, numbered steps.
+
+### 3.9 "Resize" means all three
+
+- **Crop**, **scale image** (%, or width/height with aspect lock), **expand canvas** (add margins
+  with a color).
+
+### 3.10 Redaction ("blur") styles
+
+- **Pixelate** and **solid box** (color). **No gaussian blur** (weak blur on text can be partly
+  reversible).
+
+### 3.11 AI results handling — **added as normal redaction objects**
+
+Each detection becomes a regular redaction object tagged `ai` or `rules`, with tooltip (category,
+masked text, reason). The user can delete/resize/move it like a manual one. All results of one
+analysis are added in one undo macro. An editor-only visual marker (e.g. dashed tinted outline)
+distinguishes them; it is never exported.
+
+### 3.12 Analysis while editing — **non-blocking**
+
+Progress bar with stage text and **Cancel**; the user keeps editing. If the base image geometry
+changed during analysis (crop/scale/expand), discard results and offer to re-run.
+
+### 3.13 Saving and I/O
+
+- **Quick save** (Ctrl+S) to a configured folder with a filename pattern (default
+  `{yyyy}-{MM}-{dd}_{HH}-{mm}-{ss}`), no dialog; **Save as** (Ctrl+Shift+S) opens a dialog.
+- Formats: **PNG** (default) and **JPG** (quality setting).
+- **Copy** to clipboard button (Ctrl+C on canvas with nothing selected, or button).
+- **Open existing image** (tray menu + drag & drop into editor) and **Edit clipboard image** (tray menu).
+- Not requested: project file format for re-editing later.
+
+### 3.14 Window behaviour
+
+- Editor **stays open after copy/save**; a setting "close editor after copy/save" exists.
+- **Multiple editor windows** at once (each capture opens a new one).
+- **English UI** only.
+- **Start with Windows** option (HKCU `Software\Microsoft\Windows\CurrentVersion\Run`).
+- Single instance (second launch signals the running one and exits).
+
+### 3.15 Settings dialog must expose
+
+- General: start with Windows, close after copy/save, auto-analyze after capture.
+- Hotkeys: region / full screen / all monitors.
+- Output: quick-save folder, filename pattern, default format, JPG quality.
+- Editor defaults: colors, line width, font, default redaction style.
+- Detection:
+  - mode (Ollama / OCR + rules only), Ollama host, model (combo filled from `GET /api/tags`),
+    thinking on/off, timeout, max side;
+  - **categories to detect** (checkbox per entry of `SENSITIVE_CATEGORIES`; unchecked categories
+    are removed from the prompt and filtered from results);
+  - **padding, pixel size, box color**;
+  - **custom regex rules** (table: pattern, category, group; with a live test field).
+
+### 3.16 Existing Python code — **keep as reference + test oracle**
+
+Move it to `python/` unchanged in behaviour. A script compares C++ vs Python detections on
+`samples/`.
+
+### 3.17 Toolchain — **Claude installs it, but documents everything**
+
+The user's exact requirement: *"You install it, but you also keep a list of everything you
+installed in the documentation and give all the commands needed to uninstall those tools."*
+→ `docs/TOOLCHAIN.md` must list every installed item (name, winget id or source, exact version,
+install path, approx disk size, environment variables or PATH changes) and the exact uninstall
+command for each, updated **at the moment of each install**.
+
+Important: the user interrupted the first install attempt to have this document written first.
+Before running any install command, tell the user which command will run (Build Tools needs a UAC
+prompt they must accept).
+
+---
+
+## 4. Environment facts (checked 2026-11-10)
+
+- OS: Windows 11 Home 10.0.26200. Shells: PowerShell 5.1 + Git Bash.
+- **Not installed**: MSVC / Visual Studio Build Tools, CMake, Ninja, vcpkg, Qt.
+- Installed: Git (`C:\Program Files\Git\cmd\git.exe`), Python launcher `py` with Python 3.13,
+  Ollama (`C:\Users\LOICS\AppData\Local\Programs\Ollama\ollama.exe`).
+- Python packages present: `rapidocr` (v3), `onnxruntime` **1.31.1**.
+- RapidOCR models currently used by the Python script, in
+  `C:\Users\LOICS\AppData\Local\Programs\Python\Python313\Lib\site-packages\rapidocr\models\`:
+
+  | File | Size |
+  |---|---|
+  | `PP-OCRv6_det_small.onnx` | 9 929 594 B |
+  | `PP-OCRv6_rec_small.onnx` | 21 234 383 B |
+  | `ch_ppocr_mobile_v2.0_cls_mobile.onnx` | 585 532 B |
+
+  The rapidocr package also contains its `config.yaml` with the exact det/rec parameters
+  (limit side length, `thresh`, `box_thresh`, `unclip_ratio`, rec image shape, etc.) and the
+  word-box computation code — read them before porting (M3). The rec character dictionary is
+  probably stored in the ONNX model metadata (rapidocr reads it from there); verify.
+
+---
+
+## 5. Target stack (details)
+
+| Concern | Choice |
+|---|---|
+| Language / build | C++20, MSVC 2022 Build Tools, CMake + Ninja, vcpkg manifest mode (`vcpkg.json`), triplet `x64-windows-static` (/MT static CRT) |
+| UI | Qt 6 static: Core, Gui, Widgets, Network. `QGraphicsScene`/`QGraphicsView` canvas, `QUndoStack`, `QSystemTrayIcon`, `QSettings` |
+| OCR inference | ONNX Runtime **C API** with the C++ header wrapper in `ORT_API_MANUAL_INIT` mode |
+| ONNX Runtime packaging | Official `onnxruntime-win-x64` release zip (pin version, verify SHA256, CMake FetchContent). `onnxruntime.dll` embedded as a resource in the exe, extracted once to `%LOCALAPPDATA%\AutoAnonymizer\runtime\<ort-version>\`, loaded with `LoadLibraryW`, then `GetProcAddress("OrtGetApiBase")` → `Ort::InitApi(api)`. Only that one export is needed, so no import library / delay-load. Rationale: a static ONNX Runtime build is very heavy (protobuf, abseil…). |
+| OCR models | The three `.onnx` files above, embedded as Qt resources; sessions created from memory (`CreateSessionFromArray`). Licence: PaddleOCR models Apache-2.0 |
+| OCR image ops | OpenCV static, **core + imgproc only** (resize, `findContours`, `minAreaRect`, `getPerspectiveTransform`, `warpPerspective`) + **Clipper2** for polygon unclip |
+| Regex | `QRegularExpression` (PCRE2) with `UseUnicodePropertiesOption` so `\w` matches Python's Unicode `\w`; `(?i)` and lookbehinds work in PCRE2 |
+| HTTP / JSON | `QNetworkAccessManager` (plain HTTP to localhost, no TLS needed) for Ollama `/api/chat` and `/api/tags`; `QJsonDocument` |
+| Win32 | `SetWindowsHookExW(WH_KEYBOARD_LL)`, `BitBlt` of the virtual desktop, `EnumWindows` / child windows + `DwmGetWindowAttribute(DWMWA_EXTENDED_FRAME_BOUNDS / DWMWA_CLOAKED)`, HKCU Run key |
+| DPI | Per-Monitor-V2 DPI awareness in the application manifest |
+| Settings | `QSettings` INI at `%APPDATA%\AutoAnonymizer\settings.ini` |
+| Tests | Qt Test via CTest + Python parity script |
+
+Expected exe ≈ 60–70 MB (Qt ≈ 20, OpenCV ≈ 5, ORT ≈ 12, models ≈ 32). Idle RAM 30–50 MB.
+ORT sessions are created lazily / warmed up in a background thread after startup.
+
+Third-party licences to show in the About dialog: Qt (LGPL-3), OpenCV (Apache-2.0),
+ONNX Runtime (MIT), PaddleOCR models (Apache-2.0), Clipper2 (Boost Software License).
+
+---
+
+## 6. Repository layout (target)
+
+```
+CMakeLists.txt, CMakePresets.json, vcpkg.json
+resources/        app.ico, icons, app.rc (version info + manifest), models/*.onnx
+src/app/          main.cpp, TrayApp, SingleInstance (QLocalServer/QLocalSocket), Autostart, AppSettings
+src/capture/      KeyboardHook, ScreenGrabber, WindowList, CaptureOverlay, Magnifier
+src/editor/       EditorWindow, CanvasView, CanvasScene,
+                  items/    FrameItem, RectItem, EllipseItem, LineItem, ArrowItem, PenItem, TextItem, RedactionItem
+                  tools/    one tool class per item type + select tool + crop tool
+                  commands/ QUndoCommand subclasses (add, remove, move, resize, change property, crop, scale, expand, AI batch)
+                  dialogs/  ScaleDialog, ExpandCanvasDialog
+                  PropertiesBar
+src/detect/       Models (Box, Word, OcrLine), OrtLoader, OcrEngine (det / cls / rec + word boxes),
+                  Rules, Detector, OllamaClient, Redact (mergeBoxes, pixelate, solid), AnalysisWorker
+src/settings/     SettingsDialog (tabs: General, Hotkeys, Output, Editor, Detection)
+tests/            test_rules, test_spans, test_merge, test_redact, test_ocr_smoke
+python/           anonymize.py, auto_anonymizer/, make_samples.py, compare_detection.py
+samples/          shared test images (stay at repo root)
+scripts/          build-release.ps1
+docs/             PLAN.md (this file), TOOLCHAIN.md, BUILD.md, USER_GUIDE.md
+```
+
+Model files (~32 MB): decide at M0 between committing them with git-lfs or copying them at
+configure time from the local `rapidocr` package (simplest for personal use: copy at configure
+time from a CMake cache variable pointing to the models folder, default = the path in §4).
+
+---
+
+## 7. Milestones (do them in order)
+
+### M0 — Toolchain + skeleton
+
+1. Tell the user the exact commands, then install (each one logged immediately in
+   `docs/TOOLCHAIN.md` with version, path, size, uninstall command):
+   - `winget install --id Microsoft.VisualStudio.2022.BuildTools` with override
+     `--add Microsoft.VisualStudio.Workload.VCTools --includeRecommended --passive --wait`
+     (includes MSVC + Windows SDK; UAC prompt).
+   - `winget install --id Kitware.CMake`
+   - `winget install --id Ninja-build.Ninja`
+   - `git clone https://github.com/microsoft/vcpkg %USERPROFILE%\vcpkg` + `bootstrap-vcpkg.bat`;
+     set `VCPKG_ROOT` (user env var). Binary cache default `%LOCALAPPDATA%\vcpkg\archives`.
+   - Uninstall section must also cover: Windows SDK / VC redist entries that Build Tools may leave
+     (check `winget list` before/after and record the diff), removing `%USERPROFILE%\vcpkg`,
+     `%LOCALAPPDATA%\vcpkg`, the `VCPKG_ROOT` variable, and any PATH entries added.
+2. `vcpkg.json`: `qtbase` (features: gui, widgets, network, png, jpeg; static via triplet),
+   `opencv4` (`default-features: false`, core + imgproc), `clipper2`.
+   First static Qt build takes ≈ 1–2 h: start it **in the background** right after the
+   toolchain is installed, and do steps 4–6 meanwhile. It must finish **before any coding agent
+   starts**, so every agent worktree restores it from the vcpkg binary cache
+   (`%LOCALAPPDATA%\vcpkg\archives`) instead of rebuilding it.
+3. Skeleton app: tray icon + menu (Capture region, Capture full screen, Capture all monitors,
+   Open image…, Edit clipboard image, Settings…, Exit), single instance, builds to one
+   `AutoAnonymizer.exe`. Verify `dumpbin /dependents AutoAnonymizer.exe` lists only system DLLs.
+   Root `CMakeLists.txt` calls `add_subdirectory` for every module (`src/capture`, `src/editor`,
+   `src/detect`, `src/settings`), each with a stub `CMakeLists.txt` its owner agent will fill.
+4. Move the Python code to `python/` (keep it runnable: `py -3.13 python/anonymize.py samples/...`).
+   Update README paths.
+5. Shared contracts in `src/common/` (list in `CLAUDE.md` → "File ownership per phase"),
+   compiled and frozen.
+6. Golden test data: `python/make_golden.py` writes the expected outputs of the Python functions
+   into `tests/golden/` (cases listed in `CLAUDE.md` → "Tests first"). Commit the generated
+   files. Add a CTest harness in `tests/` that M3 tests will plug into.
+7. Write the 5 briefs for the next phases into `docs/briefs/` (M1-capture, M2-editor,
+   M3-detect, M4-integration, M5-settings) using the template in `CLAUDE.md`.
+8. Check once that `/caveman ultra` works inside a subagent (see `CLAUDE.md`).
+
+### M1 — Capture
+
+- `KeyboardHook`: LL hook installed on the GUI thread (Qt's event loop pumps messages). Callback
+  must return in well under 1 s (Windows silently removes slow LL hooks; keep it < 1 ms): match
+  configured hotkeys, `return 1` to swallow, post a queued signal. Unhook on exit.
+- `ScreenGrabber`: BitBlt the whole virtual desktop in physical pixels **before** showing any
+  overlay. `WindowList`: snapshot visible, non-cloaked top-level windows + child controls in
+  z-order with DWM extended frame bounds (excludes shadows), taken at hotkey time.
+- `CaptureOverlay`: one frameless top-most window **per monitor** (avoids mixed-DPI problems of a
+  single spanning window), showing the frozen image dimmed. Drag = region, limited to the monitor
+  where the drag started. Hover = highlight snapped window/control; click without drag = capture
+  it. Magnifier loupe (8×) near the cursor with crosshair, cursor coordinates and selection size.
+  Esc or right-click cancels. Full screen / all monitors modes skip the overlay.
+- Result opens a new `EditorWindow`.
+
+### M2 — Editor
+
+- `QGraphicsView` with a base `QGraphicsPixmapItem` + annotation items; zoom (Ctrl+wheel, fit,
+  100 %), pan.
+- Selection handles (corner/edge resize; endpoint handles for line/arrow), move, delete, z-order,
+  copy/paste of items inside the editor.
+- Properties bar: stroke color, fill color, line width, arrow heads, font family/size/bold, text
+  background, redaction style (pixelate / solid) + pixel size + box color.
+- `RedactionItem` renders from the **base image pixels** under it (pixelate) or as a solid fill.
+- Crop tool, Scale dialog, Expand canvas dialog: change the base image and transform all items
+  (crop → translate; scale → scale geometry; expand → pad + translate). All undoable.
+- Export = render the scene without selection handles and editor-only markers.
+- Copy: `QMimeData` with the image **and** a `PNG` format entry (some apps prefer it).
+- Quick save / Save as (PNG/JPG). Open file / drag & drop / clipboard image open an editor.
+
+### M3 — Detection port (strict parity with Python)
+
+Port 1:1, using the Python files as the spec:
+
+- `models.py` → `Box`, `Word`, `OcrLine`.
+- `rules.py` → `Rules` (same patterns and group indices, `_plausible_phone` 9–15 digits) +
+  user custom rules from settings.
+- `ocr.py` + rapidocr internals → `OcrEngine`: 24 px border with pixel (0,0) color; DBNet det
+  (pre-processing + post-processing with params from rapidocr `config.yaml`); cls (angle
+  classifier; screenshots are rarely rotated but keep parity); rec (CTC decode, dictionary from
+  model metadata); **word boxes from CTC time-step column positions** (port rapidocr's word-box
+  calculation); line sort `(round(y0/8), x0)` then re-number ids; `_word_spans`, `span_to_box`.
+- `detect.py` → `Detector`: same `_GUIDE` text (filtered by enabled categories), same schema,
+  `_parse_json` (strip ``` fences, fallback to first `{…}`), `_norm_category`, `_find_spans`
+  (exact, whitespace-insensitive, then a SequenceMatcher-equivalent fuzzy match ≥ 0.7 —
+  reimplement matching blocks with `autojunk=False` semantics), repeated-value propagation
+  (≥ 4 chars, exact, case-insensitive), AI regions `box_2d` 0–1000 `[y0,x0,y1,x1]`,
+  2 attempts on invalid JSON, then continue with rules only.
+- `providers/ollama.py` → `OllamaClient`: same payload (`format` = schema, `temperature` 0,
+  `num_ctx` 32768, `think`, `keep_alive` "5m"); use streaming so Cancel can abort and progress
+  can show "thinking…". Clear error when Ollama is unreachable or the model is missing.
+- `redact.py` → `mergeBoxes` / `sameSpot`, pixelate (BOX-filter downscale to
+  `max(1, w/pixel_size)` × `max(1, h/pixel_size)`, NEAREST upscale), solid box.
+- Hidden CLI for tests: `AutoAnonymizer.exe --detect-json <image> [--no-ai]` prints OCR lines and
+  boxes as JSON to stdout and exits (no tray).
+- `python/compare_detection.py`: runs the Python pipeline and the C++ CLI on every `samples/*`
+  image and reports OCR text match rate and box IoU.
+- Acceptance: all golden tests from `tests/golden/` (written in M0) pass. Work test by test:
+  rules → spans/JSON helpers → merge/pixelate → OCR.
+
+### M4 — Integration
+
+- Editor "Analyze" button + "auto-analyze after capture" setting.
+- `AnalysisWorker` on a worker thread: snapshot base image + generation counter → OCR → rules →
+  Ollama (unless OCR+rules mode) → padded + merged boxes, filtered by enabled categories.
+  Progress bar with stage text + Cancel (atomic flag checked between stages; aborts HTTP reply).
+- On finish: if generation unchanged → add boxes as `RedactionItem`s in one undo macro
+  "AI analysis (N regions)" + status message; else discard and offer re-run.
+- Ollama unreachable / model missing → message with a "Run OCR + rules only" action.
+- ORT sessions warm up in the background at app start.
+
+### M5 — Settings, polish, release
+
+- `SettingsDialog` with all fields of §3.15; hotkey capture widgets; Ollama model list from
+  `/api/tags`; custom regex table with live test.
+- First-run tray balloon explaining that the app takes over PrtSc.
+- About dialog with licences (§5).
+- `scripts/build-release.ps1` → `dist/AutoAnonymizer.exe`.
+- Docs: `docs/BUILD.md`, `docs/USER_GUIDE.md`, README updated.
+
+---
+
+## 8. Verification
+
+- `ctest`: rules (cases mirroring Python behaviour, including Unicode `\w`), `findSpans`,
+  `spanToBox`, `mergeBoxes`, pixelate output, OCR smoke test on `samples/terminal.png`.
+- Parity: `py -3.13 python/compare_detection.py` → OCR line text identical on ≥ 95 % of lines and
+  AI-off box IoU ≥ 0.9 vs Python on all samples.
+- Portability: copy `AutoAnonymizer.exe` alone into an empty folder and run it;
+  `dumpbin /dependents` shows only system DLLs.
+- Manual end-to-end checklist:
+  - PrtSc with the Win11 "Print Screen opens Snipping Tool" setting still ON → our overlay appears.
+  - Window snapping, magnifier, multi-monitor; full-screen and all-monitors modes.
+  - Every tool; handles; undo/redo; crop/scale/expand then Analyze.
+  - Analyze with Ollama stopped → fallback offer. Auto-analyze setting.
+  - Copy then paste into Paint; quick save and Save as in PNG and JPG.
+  - Two editors open at once.
+  - Start-with-Windows toggles the registry value.
+  - Tray Exit removes the hook (PrtSc goes back to Windows).
+
+---
+
+## 9. Known pitfalls / notes for the implementer
+
+- LL keyboard hook: Windows drops it if the callback exceeds `LowLevelHooksTimeout`; never do work
+  inside it. It needs a message loop on the installing thread (the Qt GUI thread has one).
+- Alt+PrtSc is a Windows shortcut too; only swallow combinations that are configured.
+- Mixed-DPI multi-monitor: capture with BitBlt in physical pixels under Per-Monitor-V2 awareness;
+  map overlay logical coordinates to physical pixels per monitor (`devicePixelRatio`).
+- `RedactionItem` must sample the **base image**, never a cached render, so the exported result
+  is always really redacted.
+- Pixelation with a small pixel size on large text can remain readable — solid box is the safest
+  option (same warning as the Python README).
+- Static Qt needs its plugins imported (`qwindows` platform, `qjpeg` image format); with Qt's CMake
+  `qt_add_executable` / `qt_import_plugins` this is automatic for static builds — verify.
+- `QRegularExpression` needs `UseUnicodePropertiesOption` for Python-like `\w` / `\b`.
+- Detection logs currently go to stderr in Python; the C++ worker reports progress via signals.
+
+---
+
+## 10. Progress log
+
+Update this section after every merged work package and before starting agents (see
+`CLAUDE.md` → "Running out of tokens"). The workflow rules (agents, ownership, caveman, briefs,
+resume procedure) are in `CLAUDE.md` → "Agentic workflow".
+
+### Running work packages
+
+One line per package while it runs. A new session uses this table to resume after an interruption.
+
+| Package | Brief | Branch | Worktree path | State |
+|---|---|---|---|---|
+| — | — | — | — | — |
+
+### History
+
+| Date | Milestone | State | Notes |
+|---|---|---|---|
+| 2026-11-10 | Planning | Done | Plan approved by the user. Nothing installed, no code written yet. |
+| 2026-11-10 | Workflow | Done | Agentic workflow, token rules and resume procedure written in `CLAUDE.md`. |
+
+**Next step:** M0.1 — announce the install commands to the user, then install the toolchain and
+create `docs/TOOLCHAIN.md` as each tool is installed.
