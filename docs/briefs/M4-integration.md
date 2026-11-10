@@ -25,9 +25,13 @@ Steps (commit after each):
    the box) with undo text "AI analysis (N regions)", and a status message with the count
    (or "No sensitive information detected"). If the generation changed: discard and ask
    "The image changed during the analysis. Run it again?" (re-run on Yes).
-4. Errors: when `Detection::error` is set (Ollama unreachable, model missing), show a message
-   box with the error and a "Run OCR + rules only" button that re-runs with `useAi = false`.
-   Warnings go to the status bar.
+4. Errors: when `Detection::error` is set (Ollama unreachable, model missing), `detect()` has
+   already returned the OCR + rules boxes in `Detection::boxes` (behaviour of the M3 port).
+   Show a message box with the error and a "Use OCR + rules results" button that adds those
+   boxes (step 3 path, same generation check) without re-running; "Cancel" adds nothing.
+   If `Detection::cancelled` is set, add nothing and clear the progress. Warnings go to the
+   status bar.
+   Note: `ollamaModels()` blocks; never call it on the GUI thread.
 
 Tests (`test_analysis`, offscreen): a fake `IEditorDocument` + a fake detect function
 (inject it through your own seam) verify: results added once; generation change discards;

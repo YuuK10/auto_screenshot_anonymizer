@@ -1079,3 +1079,9 @@ bool runOcr(const QImage& image, QVector<OcrLine>* lines, QString* error, const 
 }
 
 }  // namespace aa::detail
+
+namespace aa {
+
+bool warmUpDetector(QString* error) { return detail::warmUpOcr(error); }
+
+}  // namespace aa

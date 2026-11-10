@@ -67,6 +67,11 @@ using ProgressCallback = std::function<void(DetectStage stage, const QString& me
 Detection detect(const QImage& image, const DetectOptions& options, const CancelToken& cancel,
                  const ProgressCallback& progress = {});
 
+// Loads ONNX Runtime and the OCR sessions (thread-safe, idempotent). Call it once from a
+// background thread at app start so the first analysis does not pay the model load time.
+// Returns false and sets `error` when the runtime or a model cannot be loaded.
+bool warmUpDetector(QString* error = nullptr);
+
 // Pads every box by `padding` (clamped to the image) then merges duplicates
 // (python: merge_boxes([b.padded(padding, W, H) for b in boxes])).
 QVector<Box> finalizeBoxes(const QVector<Box>& boxes, int padding, int width, int height);

@@ -465,11 +465,12 @@ One line per package while it runs. A new session uses this table to resume afte
 |---|---|---|---|---|
 | M1-capture (agent A) | `docs/briefs/M1-capture.md` | `worktree-agent-a04a72d72d9c6a949` | `.claude/worktrees/agent-a04a72d72d9c6a949` | **merged** (c5bfb9d..5f21e68; test_hotkeys + test_snapping pass) |
 | M2-editor (agent B) | `docs/briefs/M2-editor.md` | `worktree-agent-a4282106e6fe5a9b9` | `.claude/worktrees/agent-a4282106e6fe5a9b9` | **merged** (ad74c1c, 8fd1926, review fixes 6caed9a; test_editor 21/21 pass) |
-| M3-detect (agent C) | `docs/briefs/M3-detect.md` | `worktree-agent-a7be086ec26cfe8ff` | `.claude/worktrees/agent-a7be086ec26cfe8ff` | running |
+| M3-detect (agent C) | `docs/briefs/M3-detect.md` | `worktree-agent-a7be086ec26cfe8ff` | `.claude/worktrees/agent-a7be086ec26cfe8ff` | **merged** (bdeeafa, 9b5e108, f45b710, 092a4a9, review fixes 6679f56; 8 detect tests pass; PARITY OK) |
 
 Feature branch (orchestrator): `claude/ai-screenshot-app-continue-45269f`, worktree
 `.claude/worktrees/prochaines-etapes-5f1c20`, pushed to `origin/claude/ai-screenshot-app-0502e3`
-(the original M0 branch, fast-forwarded). Agents started from commit `6390add`.
+(the original M0 branch, fast-forwarded). M1–M3 agents started from commit `6390add`. The
+three agent worktrees/branches above are merged and can be removed.
 
 ### History
 
@@ -480,6 +481,7 @@ Feature branch (orchestrator): `claude/ai-screenshot-app-continue-45269f`, workt
 | 2026-11-10 | M0 | In progress | Toolchain installed and logged (`docs/TOOLCHAIN.md`). Python moved to `python/`. Contracts, stubs, tray app, `tools/build.ps1`, golden data (`tests/golden/`), briefs (`docs/briefs/`) committed (71c52e1). `/caveman ultra` not available to subagents → briefs use `/caveman`. Static Qt vcpkg build started in the background (see "Next steps" step 1 to check or restart it); first app build + `test_common` not done yet. |
 | 2026-11-10 | M0 | In progress | First vcpkg run failed on ICU (host Qt build + space in path, §9). Fixed by using the static triplet as host triplet; rebuild restarted (only qtbase left; OpenCV, Clipper2, libpng, libjpeg-turbo, pcre2, zlib already built and cached). ONNX Runtime 1.31.1 pinned and rapidocr facts added to the M3 brief. `.gitattributes` added. |
 | 2026-11-10 | M1–M3 | Started | New session. Cache miss found and fixed (triplet CRLF, §9, commit 6390add); `test_common` passes in a fresh worktree with 16 packages restored from the cache. Agents A, B, C launched (table above). Agent worktrees were created from `main` instead of the feature branch: each agent was told to run `git merge --ff-only 6390add` first (see `CLAUDE.md` → "Starting agents"). |
+| 2026-11-10 | M3 | Merged | Detection port merged last. Sonnet review: 0 blocking, fixes in 6679f56 (extracted `onnxruntime.dll` verified by SHA-256 against the embedded copy and loaded with `LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32`; hash-named fallback when the file is locked; cancel between det/cls/rec; `std::exception` caught; images above 40 MP rejected; Ollama total deadline timer; 404 = model missing). Full `ctest` 13/13 pass, 0 warnings; `py -3.13 python/compare_detection.py` = PARITY OK (100 % text, IoU 1.000 on all samples). Facts from agent C: Clipper2 is NOT used (pyclipper is Clipper 1; its round offset was ported for exact parity) so `clipper2` can be dropped from `vcpkg.json`; Qt here has no WebP decoder (the app cannot open `.webp`; a test PNG copy is in `tests/detect/data/`); when Ollama fails, `detect()` returns the OCR + rules boxes plus `error` (Python aborted) and the M4 brief now uses that; the first build of each worktree downloads the 83 MB ORT zip. Orchestrator: contract `aa::warmUpDetector()` added to `DetectApi.h` (implemented in `src/detect/OcrEngine.cpp`). Exe (RelWithDebInfo, ORT + models embedded) = 105 MB: check the release build size against the 60–70 MB estimate. |
 | 2026-11-10 | M2 + M1 | Merged | Editor then capture merged into the feature branch before detect (M3 still running; contracts are frozen, so the order does not matter). Sonnet reviews done; fixes applied by the agents (capture 5f21e68: hotkey callback after uninstall, GDI null checks, child-window cap/clipping; editor 6caed9a: base image DPR forced to 1, opaque solid boxes, redaction rect snapped outward without antialiasing, fail-closed pixelate, text committed before image ops, filename sanitizing). Orchestrator fix: `src/app/Autostart.cpp` Run-key path used invalid escapes (now a raw string). Full `ctest`: 5/5 pass, 0 warnings. Not tested yet: UI driven by hand (overlay, drawing, handles, crop Enter/Esc, drop). Review notes left for the manual check: Win/Alt hotkey release side effects, injected PrtSc events are swallowed, overlay Esc focus if SetForegroundWindow fails, mixed-DPI loupe offsets, own windows visible in the frozen grab. |
 | 2026-11-10 | Test harness | Done | vcpkg static qtbase has no `offscreen` platform plugin: QTEST_MAIN tests hung. `aa_add_test` now imports `Qt6::QMinimalIntegrationPlugin` and sets `QT_QPA_PLATFORM=minimal`; guard test `test_gui_platform`. Agent A open points for the manual check: Esc focus on the overlay, mixed-DPI mapping, loupe at monitor edges; TrayApp should delay the grab after a tray-menu click (menu fade may be captured). |
 | 2026-11-10 | M0 | **Done** | Dependencies built (static Qt 6.11.3, OpenCV 4.14.0, Clipper2 2.0.1). App builds; `test_common` passes (7 tests). `AutoAnonymizer.exe` (RelWithDebInfo, no OCR models yet) = 31.7 MB, depends on system DLLs only (`icuuc.dll` is the Windows ICU forwarder in System32), idle RAM 23 MB, runs from an empty folder, single instance works (second launch exits with code 0). Fixes during M0: `tools/build.ps1` (VS dev shell overrides `VCPKG_ROOT`; PS 5.1 native stderr), tests use `QT_QPA_PLATFORM=offscreen` (QTEST_GUILESS_MAIN rejects `-platform`), settings file moved to `%APPDATA%` with INI section `[app]` instead of `general`. Not verified by Claude: clicking the tray menu entries (stub capture/editor). |
@@ -487,37 +489,34 @@ Feature branch (orchestrator): `claude/ai-screenshot-app-continue-45269f`, workt
 ### Next steps
 
 Always kept current (rule in `CLAUDE.md` → "Documentation duty"). Do them in this order.
-Last updated: 2026-11-10, M0 closed. The user starts a NEW session for M1–M3 (to keep the
-context small); everything needed is below and in `CLAUDE.md`.
+Last updated: 2026-11-10, M1–M3 merged (feature branch, see "Running work packages"). The user
+starts a NEW session for M4–M5 (to keep the context small); everything needed is below and in
+`CLAUDE.md`.
 
-1. **Orient (new session).** Read `CLAUDE.md` and this whole file. Check the state:
-   `git log --oneline -5` (latest commit = "M0 done ..."), `git status` (clean),
-   `Test-Path build/vcpkg_installed/x64-windows-static-release/lib/Qt6Core.lib` (True).
-   If False (fresh clone or deleted `build/`), run `tools/build.ps1` once: the first configure
-   restores the dependencies from the vcpkg binary cache (minutes, not hours).
-   Sanity check: `powershell -ExecutionPolicy Bypass -File tools/build.ps1 -Test test_common`.
-2. **Optional manual check (user):** run `build/default/bin/AutoAnonymizer.exe`, right-click
-   the tray icon, "Capture full screen" must open the stub editor window with the screenshot;
-   "Exit" quits. (Not verified by Claude in M0.)
-3. **(Running since 2026-11-10, see the table above.)** If the session was interrupted, use the
-   resume procedure in `CLAUDE.md` with the branches in the table.
-   **Start M1, M2, M3 in parallel** — 3 coding agents in ONE message, each with:
-   `subagent_type`: omit (general-purpose), `model: "opus"`, `effort: "medium"`,
-   `isolation: "worktree"`, `run_in_background`: default. Never `fork`.
-   Prompt = full text of the brief + full text of `docs/briefs/_common.md`:
-   - Agent A: `docs/briefs/M1-capture.md`
-   - Agent B: `docs/briefs/M2-editor.md`
-   - Agent C: `docs/briefs/M3-detect.md`
-   Right after launching, fill the "Running work packages" table (package, brief, branch,
-   worktree path, state `running`) from the launch results, then commit + push.
-   Agents build in their own worktree (`build/` is per worktree; dependencies come from the
-   binary cache). While they run, the orchestrator does not edit module code.
-4. **When each agent reports:** update its table row (`done` + commit hashes + test results),
-   then follow `CLAUDE.md` → "Merge procedure" (Sonnet `cavecrew-reviewer` on the branch
-   first; merge order detect, editor, capture; `tools/build.ps1 -Test .` after each merge).
-   Then the manual capture/editor check (§8). Update this file after each merge; commit + push.
-5. **Start M4 and M5 in parallel** (`docs/briefs/M4-integration.md`, `M5-settings.md`, same
-   agent settings), merge them, then wire `installAnalysisHandler()` (name reported by agent D)
-   into `src/app/main.cpp` and link `aa_analysis` in `src/app/CMakeLists.txt`.
+1. **Orient (new session).** Read `CLAUDE.md` and this whole file. Work on the feature branch
+   (`git log --oneline -3`: latest commit is the "M1-M3 merged" progress-log commit).
+   In a fresh worktree run once: `powershell -ExecutionPolicy Bypass -File tools/build.ps1 -Test .`
+   (dependencies restored from the vcpkg cache; ORT zip downloaded; 13 tests must pass).
+   If the configure log says "Restored 0 package(s)", see §9 (triplet line endings).
+2. **Manual check of M1 + M2 (user, with Claude guiding):** run
+   `build/default/bin/AutoAnonymizer.exe`. PrtSc → overlay on every monitor (snapping, loupe,
+   drag, Esc, right-click cancel), Ctrl+PrtSc / Shift+PrtSc; editor: every tool, handles,
+   undo/redo, crop (Enter/Esc), scale, expand, copy then paste into Paint, Ctrl+S and Save as,
+   drop a file, two editors at once. Also the review notes in History (M2 + M1 line). Log
+   results and bugs here; fix bugs in the module (a small agent package) before M4 if blocking.
+3. **Start M4 and M5 in parallel** — 2 coding agents in ONE message (`model: "opus"`,
+   `effort: "medium"`, `isolation: "worktree"`, never `fork`). Prompt = `/caveman`, then the
+   line "First, in your worktree, run `git merge --ff-only <feature branch tip commit>`." (agent
+   worktrees start from `main`, see `CLAUDE.md`), then the brief
+   (`docs/briefs/M4-integration.md`, `docs/briefs/M5-settings.md`) + `docs/briefs/_common.md`.
+   Fill the "Running work packages" table right after launching; commit + push.
+4. **Merge M4 and M5** (Sonnet review first, `tools/build.ps1 -Test .` after each merge), then
+   in `src/app/`: call `installAnalysisHandler()` (name reported by agent D) in `main.cpp`,
+   link `aa_analysis` in `src/app/CMakeLists.txt`, start `aa::warmUpDetector()` on a
+   background thread after startup, and add a short delay (≈ 200 ms) before a capture started
+   from the tray menu (menu fade-out would be captured; reported by agent A).
+5. **Optional cleanups (orchestrator):** drop `clipper2` from `vcpkg.json` (unused); decide with
+   the user whether to add WebP support (vcpkg `qtimageformats` with the webp feature).
 6. **Verification** (§8): full `ctest`, `py -3.13 python/compare_detection.py`, release build
-   with `scripts/build-release.ps1`, portable-exe check, manual end-to-end checklist.
+   with `scripts/build-release.ps1` (check size vs 60–70 MB), portable-exe check
+   (`dumpbin /dependents`), manual end-to-end checklist.
