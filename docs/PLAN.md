@@ -452,6 +452,38 @@ One line per package while it runs. A new session uses this table to resume afte
 |---|---|---|---|
 | 2026-11-10 | Planning | Done | Plan approved by the user. Nothing installed, no code written yet. |
 | 2026-11-10 | Workflow | Done | Agentic workflow, token rules and resume procedure written in `CLAUDE.md`. |
+| 2026-11-10 | M0 | In progress | Toolchain installed and logged (`docs/TOOLCHAIN.md`). Python moved to `python/`. Contracts, stubs, tray app, `tools/build.ps1`, golden data (`tests/golden/`), briefs (`docs/briefs/`) committed (71c52e1). `/caveman ultra` not available to subagents → briefs use `/caveman`. Static Qt vcpkg build started in the background (see "Next steps" step 1 to check or restart it); first app build + `test_common` not done yet. |
 
-**Next step:** M0.1 — announce the install commands to the user, then install the toolchain and
-create `docs/TOOLCHAIN.md` as each tool is installed.
+### Next steps
+
+Always kept current (rule in `CLAUDE.md` → "Documentation duty"). Do them in this order.
+Last updated: 2026-11-10, after commit 71c52e1.
+
+1. **Finish the dependency build.** A `vcpkg install` of static Qt 6 / OpenCV / Clipper2 was
+   started in the background on 2026-11-10. Check whether it finished:
+   `Test-Path build/vcpkg_installed/x64-windows-static-release/lib/Qt6Core.lib`.
+   If it is missing (build interrupted or still running in a dead session), restart it from the
+   repository root in the background (already built packages come back from the binary cache):
+   `& "$env:USERPROFILE\vcpkg\vcpkg.exe" install --triplet x64-windows-static-release --overlay-triplets=triplets --x-install-root=build/vcpkg_installed --disable-metrics *> build/vcpkg-install.log`
+   On failure, read the port's log named at the end of `build/vcpkg-install.log`.
+2. **First build + test:** `powershell -ExecutionPolicy Bypass -File tools/build.ps1 -Test test_common`.
+   Fix compile errors in the M0 files (contracts, stubs, app, tests) until it passes.
+3. **Check the skeleton:**
+   - `dumpbin /dependents build/default/bin/AutoAnonymizer.exe` (in the MSVC environment) lists
+     only system DLLs;
+   - the app starts, shows the tray icon and menu, "Capture full screen" opens the stub editor,
+     a second launch shows the "Already running" balloon, Exit quits.
+   Record the exe size.
+4. **Close M0:** update the History table (M0 → Done), this list, commit, push.
+5. **Start M1, M2, M3 in parallel** (3 coding agents, Opus 5.5 medium, `isolation: "worktree"`,
+   fresh, never fork). Prompt of each = `docs/briefs/M1-capture.md`, `M2-editor.md`,
+   `M3-detect.md` + `docs/briefs/_common.md`. Before starting them, fill the "Running work
+   packages" table above (branch and worktree path come from the agent result) and commit.
+6. **Merge M1–M3** following `CLAUDE.md` → "Merge procedure" (reviewer helper first; order:
+   detect, editor, capture; build + `ctest` after each), then do the manual capture/editor
+   check (§8). Update this file after each merge.
+7. **Start M4 and M5 in parallel** (`docs/briefs/M4-integration.md`, `M5-settings.md`), then
+   merge them, then wire `installAnalysisHandler()` (name reported by agent D) into
+   `src/app/main.cpp` and link `aa_analysis` in `src/app/CMakeLists.txt`.
+8. **Verification** (§8): full `ctest`, `py -3.13 python/compare_detection.py`, release build
+   with `scripts/build-release.ps1`, portable-exe check, manual end-to-end checklist.

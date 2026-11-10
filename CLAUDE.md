@@ -30,6 +30,24 @@ the milestones (M0–M5), the verification steps, the known pitfalls and the pro
 - Important facts go into files (`docs/PLAN.md`, briefs, commits), never only into chat: chat
   history can be compacted or lost.
 
+## Documentation duty (user requirement, applies to every session)
+
+`docs/PLAN.md` §10 must always let a brand-new session continue the work without this
+conversation. Concretely:
+
+- §10 always contains an up-to-date **"Next steps"** list: ordered, concrete actions with the
+  exact commands, file paths and checks, plus its "Last updated" date and commit.
+- Update §10 (History line, Running work packages, Next steps) **before every commit**, and in
+  any case before ending a turn that changed the project state (install, build result, merge,
+  agent started or finished, decision taken with the user). A commit whose §10 is stale is not
+  allowed.
+- Anything running in the background (builds, agents) is described in §10 with how to check it
+  and how to restart it, using paths inside the repository (never only a session scratchpad
+  path: it is lost with the session).
+- Decisions taken with the user go into the relevant `docs/PLAN.md` section (§3 for product
+  decisions) the same turn; installs go into `docs/TOOLCHAIN.md` at install time.
+- After a commit, push the branch unless the user said otherwise, so the docs are not only local.
+
 ## Agentic workflow
 
 ### Roles
