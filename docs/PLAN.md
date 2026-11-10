@@ -463,7 +463,13 @@ One line per package while it runs. A new session uses this table to resume afte
 
 | Package | Brief | Branch | Worktree path | State |
 |---|---|---|---|---|
-| — | — | — | — | — |
+| M1-capture (agent A) | `docs/briefs/M1-capture.md` | `worktree-agent-a04a72d72d9c6a949` | `.claude/worktrees/agent-a04a72d72d9c6a949` | running |
+| M2-editor (agent B) | `docs/briefs/M2-editor.md` | `worktree-agent-a4282106e6fe5a9b9` | `.claude/worktrees/agent-a4282106e6fe5a9b9` | running |
+| M3-detect (agent C) | `docs/briefs/M3-detect.md` | `worktree-agent-a7be086ec26cfe8ff` | `.claude/worktrees/agent-a7be086ec26cfe8ff` | running |
+
+Feature branch (orchestrator): `claude/ai-screenshot-app-continue-45269f`, worktree
+`.claude/worktrees/prochaines-etapes-5f1c20`, pushed to `origin/claude/ai-screenshot-app-0502e3`
+(the original M0 branch, fast-forwarded). Agents started from commit `6390add`.
 
 ### History
 
@@ -473,6 +479,7 @@ One line per package while it runs. A new session uses this table to resume afte
 | 2026-11-10 | Workflow | Done | Agentic workflow, token rules and resume procedure written in `CLAUDE.md`. |
 | 2026-11-10 | M0 | In progress | Toolchain installed and logged (`docs/TOOLCHAIN.md`). Python moved to `python/`. Contracts, stubs, tray app, `tools/build.ps1`, golden data (`tests/golden/`), briefs (`docs/briefs/`) committed (71c52e1). `/caveman ultra` not available to subagents → briefs use `/caveman`. Static Qt vcpkg build started in the background (see "Next steps" step 1 to check or restart it); first app build + `test_common` not done yet. |
 | 2026-11-10 | M0 | In progress | First vcpkg run failed on ICU (host Qt build + space in path, §9). Fixed by using the static triplet as host triplet; rebuild restarted (only qtbase left; OpenCV, Clipper2, libpng, libjpeg-turbo, pcre2, zlib already built and cached). ONNX Runtime 1.31.1 pinned and rapidocr facts added to the M3 brief. `.gitattributes` added. |
+| 2026-11-10 | M1–M3 | Started | New session. Cache miss found and fixed (triplet CRLF, §9, commit 6390add); `test_common` passes in a fresh worktree with 16 packages restored from the cache. Agents A, B, C launched (table above). Agent worktrees were created from `main` instead of the feature branch: each agent was told to run `git merge --ff-only 6390add` first (see `CLAUDE.md` → "Starting agents"). |
 | 2026-11-10 | M0 | **Done** | Dependencies built (static Qt 6.11.3, OpenCV 4.14.0, Clipper2 2.0.1). App builds; `test_common` passes (7 tests). `AutoAnonymizer.exe` (RelWithDebInfo, no OCR models yet) = 31.7 MB, depends on system DLLs only (`icuuc.dll` is the Windows ICU forwarder in System32), idle RAM 23 MB, runs from an empty folder, single instance works (second launch exits with code 0). Fixes during M0: `tools/build.ps1` (VS dev shell overrides `VCPKG_ROOT`; PS 5.1 native stderr), tests use `QT_QPA_PLATFORM=offscreen` (QTEST_GUILESS_MAIN rejects `-platform`), settings file moved to `%APPDATA%` with INI section `[app]` instead of `general`. Not verified by Claude: clicking the tray menu entries (stub capture/editor). |
 
 ### Next steps
@@ -490,7 +497,9 @@ context small); everything needed is below and in `CLAUDE.md`.
 2. **Optional manual check (user):** run `build/default/bin/AutoAnonymizer.exe`, right-click
    the tray icon, "Capture full screen" must open the stub editor window with the screenshot;
    "Exit" quits. (Not verified by Claude in M0.)
-3. **Start M1, M2, M3 in parallel** — 3 coding agents in ONE message, each with:
+3. **(Running since 2026-11-10, see the table above.)** If the session was interrupted, use the
+   resume procedure in `CLAUDE.md` with the branches in the table.
+   **Start M1, M2, M3 in parallel** — 3 coding agents in ONE message, each with:
    `subagent_type`: omit (general-purpose), `model: "opus"`, `effort: "medium"`,
    `isolation: "worktree"`, `run_in_background`: default. Never `fork`.
    Prompt = full text of the brief + full text of `docs/briefs/_common.md`:
