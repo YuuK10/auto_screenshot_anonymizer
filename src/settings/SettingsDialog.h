@@ -64,6 +64,10 @@ public slots:
     void done(int result) override;
     void refreshModels();
 
+protected:
+    // Keeps Return/Enter in the custom-rule test field and rules table from closing the dialog.
+    bool eventFilter(QObject* watched, QEvent* event) override;
+
 private:
     friend struct ModelFetch;
     QWidget* buildGeneralTab();

@@ -2,8 +2,11 @@
 #include "HotkeyEdit.h"
 #include "SettingsDialog.h"
 
+#include <QApplication>
 #include <QLabel>
 #include <QLineEdit>
+#include <QSpinBox>
+#include <QTableWidget>
 #include <QTest>
 
 using namespace aa;
@@ -141,6 +144,83 @@ private slots:
         // Group 1 only: the digits are highlighted, not "TICKET-".
         QVERIFY(result->text().contains(QStringLiteral(">42</span>")));
         QVERIFY(result->text().contains(QStringLiteral("1 match(es)")));
+    }
+
+    void enterInRuleTestFieldKeepsDialogOpen() {
+        for (const Qt::Key key : {Qt::Key_Return, Qt::Key_Enter}) {
+            SettingsDialog dialog(nonDefaultSettings(), nullptr, false);
+            dialog.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&dialog));
+            auto* input = dialog.findChild<QLineEdit*>(QStringLiteral("ruleTestInput"));
+            QVERIFY(input);
+            input->setFocus();
+            input->setText(QStringLiteral("see TICKET-42 now"));
+            QTest::keyClick(input, key);
+            QVERIFY(dialog.isVisible());
+            QVERIFY(dialog.result() != int(QDialog::Accepted));
+        }
+    }
+
+    void enterInRulesTableKeepsDialogOpen() {
+        for (const Qt::Key key : {Qt::Key_Return, Qt::Key_Enter}) {
+            SettingsDialog dialog(nonDefaultSettings(), nullptr, false);
+            dialog.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&dialog));
+            auto* table = dialog.findChild<QTableWidget*>(QStringLiteral("customRules"));
+            QVERIFY(table);
+            QVERIFY(table->rowCount() > 0);
+            dialog.activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(&dialog));
+            table->setFocus();
+            table->setCurrentCell(0, 0);
+            QCOMPARE(QApplication::focusWidget(), table);
+            const auto editors = [table] {
+                // A cell editor is a direct child of the viewport (unlike the line edit inside a
+                // cell's spin box widget).
+                return table->viewport()->findChildren<QLineEdit*>(Qt::FindDirectChildrenOnly).size();
+            };
+            QCOMPARE(editors(), 0);
+            QTest::keyClick(table, key);
+            QVERIFY(dialog.isVisible());
+            QVERIFY(dialog.result() != int(QDialog::Accepted));
+            // Enter starts editing the current cell instead.
+            QCOMPARE(editors(), 1);
+        }
+    }
+
+    void enterInRuleSpinBoxOpensNoEditor() {
+        for (const Qt::Key key : {Qt::Key_Return, Qt::Key_Enter}) {
+            SettingsDialog dialog(nonDefaultSettings(), nullptr, false);
+            dialog.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&dialog));
+            dialog.activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(&dialog));
+            auto* table = dialog.findChild<QTableWidget*>(QStringLiteral("customRules"));
+            QVERIFY(table);
+            QVERIFY(table->rowCount() > 0);
+            table->setCurrentCell(0, 0);  // current item in another column than the spin box
+            auto* spin = qobject_cast<QSpinBox*>(table->cellWidget(0, 2));
+            QVERIFY(spin);
+            spin->setFocus();
+            QTest::keyClick(spin, key);
+            QVERIFY(dialog.isVisible());
+            QVERIFY(dialog.result() != int(QDialog::Accepted));
+            QCOMPARE(table->viewport()->findChildren<QLineEdit*>(Qt::FindDirectChildrenOnly).size(), 0);
+        }
+    }
+
+    void enterInOtherFieldStillAccepts() {
+        for (const Qt::Key key : {Qt::Key_Return, Qt::Key_Enter}) {
+            SettingsDialog dialog(nonDefaultSettings(), nullptr, false);
+            dialog.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&dialog));
+            auto* host = dialog.findChild<QLineEdit*>(QStringLiteral("ollamaHost"));
+            QVERIFY(host);
+            host->setFocus();
+            QTest::keyClick(host, key);
+            QCOMPARE(dialog.result(), int(QDialog::Accepted));
+            QVERIFY(!dialog.isVisible());
+        }
     }
 
     void filenamePreviewExpandsTokens() {
