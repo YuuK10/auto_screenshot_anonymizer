@@ -16,6 +16,9 @@ namespace {
 HHOOK g_hook = nullptr;
 capture::HotkeyMatcher g_matcher;
 std::function<void(CaptureMode)> g_onHotkey;
+// Incremented by every install/uninstall: a hotkey posted under an older generation is dropped,
+// so nothing fires after uninstallHotkeys() or with stale bindings.
+unsigned g_generation = 0;
 
 bool isDown(int vk) { return (GetAsyncKeyState(vk) & 0x8000) != 0; }
 
@@ -38,8 +41,13 @@ LRESULT CALLBACK hookProc(int code, WPARAM wParam, LPARAM lParam) {
             d = g_matcher.keyUp(k->vkCode);
         if (d.trigger && g_onHotkey && qApp) {
             const CaptureMode mode = *d.trigger;
+            const unsigned generation = g_generation;
             QMetaObject::invokeMethod(
-                qApp, [mode] { if (g_onHotkey) g_onHotkey(mode); }, Qt::QueuedConnection);
+                qApp,
+                [mode, generation] {
+                    if (generation == g_generation && g_onHotkey) g_onHotkey(mode);
+                },
+                Qt::QueuedConnection);
         }
         if (d.swallow) return 1;
     }
@@ -70,12 +78,16 @@ bool installHotkeys(const HotkeyBindings& bindings, std::function<void(CaptureMo
         }
     }
 
-    g_matcher.setBindings(list);
-    g_onHotkey = std::move(onHotkey);
-
     if (list.isEmpty()) {
         uninstallHotkeys();
-    } else if (!g_hook) {
+        if (error) *error = problems.join(QLatin1Char(' '));
+        return problems.isEmpty();
+    }
+
+    ++g_generation;
+    g_matcher.setBindings(list);
+    g_onHotkey = std::move(onHotkey);
+    if (!g_hook) {
         g_hook = SetWindowsHookExW(WH_KEYBOARD_LL, hookProc, GetModuleHandleW(nullptr), 0);
         if (!g_hook) {
             problems << QStringLiteral("SetWindowsHookEx failed (error %1).").arg(GetLastError());
@@ -91,7 +103,9 @@ void uninstallHotkeys() {
         UnhookWindowsHookEx(g_hook);
         g_hook = nullptr;
     }
+    ++g_generation;
     g_matcher.setBindings({});
+    g_onHotkey = nullptr;
 }
 
 }  // namespace aa

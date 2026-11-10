@@ -12,7 +12,9 @@ struct EnumState {
     QList<SnapWindow>* out;
     DWORD ownPid;
     int topLevel;
-    QRect parentRect;
+    HWND topHwnd;
+    QRect topRect;  // DWM frame bounds of the current top-level window
+    int children;   // child windows added so far, all top-levels together
 };
 
 bool isCloaked(HWND hwnd) {
@@ -22,12 +24,22 @@ bool isCloaked(HWND hwnd) {
 
 BOOL CALLBACK childProc(HWND hwnd, LPARAM data) {
     auto* s = reinterpret_cast<EnumState*>(data);
+    if (s->children >= kMaxSnapChildren) return FALSE;  // stop enumerating
     if (!IsWindowVisible(hwnd)) return TRUE;  // also false when an ancestor is hidden
     RECT r{};
-    if (!GetWindowRect(hwnd, &r)) return TRUE;
-    const QRect rect = toQRect(r).intersected(s->parentRect);
+    if (!GetWindowRect(hwnd, &r) || r.right <= r.left || r.bottom <= r.top) return TRUE;
+
+    // Clip to the parent chain, so controls scrolled out of a container are not snap targets.
+    QList<QRect> ancestors;
+    for (HWND p = GetParent(hwnd); p && p != s->topHwnd; p = GetParent(p)) {
+        RECT pr{};
+        if (GetWindowRect(p, &pr)) ancestors.append(toQRect(pr));
+    }
+    ancestors.append(s->topRect);
+    const QRect rect = clipToAncestors(toQRect(r), ancestors);
     if (rect.isEmpty()) return TRUE;
     s->out->append({rect, s->topLevel, true});
+    ++s->children;
     return TRUE;
 }
 
@@ -48,8 +60,11 @@ BOOL CALLBACK topLevelProc(HWND hwnd, LPARAM data) {
     if (rect.isEmpty()) return TRUE;
 
     s->out->append({rect, s->topLevel, false});
-    s->parentRect = rect;
-    EnumChildWindows(hwnd, childProc, data);
+    if (s->children < kMaxSnapChildren) {
+        s->topHwnd = hwnd;
+        s->topRect = rect;
+        EnumChildWindows(hwnd, childProc, data);
+    }
     ++s->topLevel;
     return TRUE;
 }
@@ -58,9 +73,15 @@ BOOL CALLBACK topLevelProc(HWND hwnd, LPARAM data) {
 
 QList<SnapWindow> snapshotWindows() {
     QList<SnapWindow> list;
-    EnumState state{&list, GetCurrentProcessId(), 0, {}};
+    EnumState state{&list, GetCurrentProcessId(), 0, nullptr, {}, 0};
     EnumWindows(topLevelProc, reinterpret_cast<LPARAM>(&state));  // top-most first
     return list;
+}
+
+QRect clipToAncestors(const QRect& rect, const QList<QRect>& ancestors) {
+    QRect clipped = rect;
+    for (const QRect& a : ancestors) clipped = clipped.intersected(a);
+    return clipped;
 }
 
 std::optional<QRect> snapHitTest(const QList<SnapWindow>& windows, const QPoint& pt) {

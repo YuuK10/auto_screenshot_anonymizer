@@ -15,10 +15,19 @@ struct SnapWindow {
     bool isChild = false;  // a child window (control) of top-level `topLevel`
 };
 
+// Upper bound on child windows in one snapshot (Chrome/Electron can have thousands), so the
+// snapshot and the per-mouse-move hit test stay fast.
+constexpr int kMaxSnapChildren = 2000;
+
 // Visible, non-cloaked, non-minimized top-level windows in z-order (DWM extended frame
-// bounds, so shadows are excluded), followed by their visible child windows clipped to the
-// parent. Windows of the current process are excluded. Take it before showing the overlay.
+// bounds, so shadows are excluded), followed by their visible child windows clipped to their
+// whole parent chain (at most kMaxSnapChildren in total). Windows of the current process are
+// excluded. Take it before showing the overlay.
 QList<SnapWindow> snapshotWindows();
+
+// `rect` clipped to every ancestor rectangle (nearest parent first, top-level last). Empty if
+// the window is scrolled out of, or hidden by, any ancestor.
+QRect clipToAncestors(const QRect& rect, const QList<QRect>& ancestors);
 
 // The rectangle to highlight for `pt`: the top-most top-level window containing it, and inside
 // it the smallest child containing it (or the top-level window itself if no child does).

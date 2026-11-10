@@ -48,6 +48,19 @@ private slots:
         QVERIFY(!snapHitTest({}, QPoint(0, 0)).has_value());
     }
 
+    void clipToParentChain() {
+        const QRect topLevel(0, 0, 1000, 800);
+        const QRect scrollView(100, 100, 400, 300);
+        // Fully visible control.
+        QCOMPARE(clipToAncestors(QRect(150, 150, 50, 20), {scrollView, topLevel}), QRect(150, 150, 50, 20));
+        // Partly scrolled out of the scroll view (inside the top-level window).
+        QCOMPARE(clipToAncestors(QRect(450, 380, 100, 50), {scrollView, topLevel}), QRect(450, 380, 50, 20));
+        // Scrolled out entirely: not a snap target.
+        QVERIFY(clipToAncestors(QRect(150, 600, 50, 20), {scrollView, topLevel}).isEmpty());
+        // No ancestors: unchanged.
+        QCOMPARE(clipToAncestors(QRect(1, 2, 3, 4), {}), QRect(1, 2, 3, 4));
+    }
+
     void orderInListDoesNotMatter() {
         QList<SnapWindow> list = sample();
         std::reverse(list.begin(), list.end());

@@ -44,6 +44,10 @@ QImage grabScreenRect(const QRect& rect) {
     HDC screen = GetDC(nullptr);
     if (!screen) return {};
     HDC mem = CreateCompatibleDC(screen);
+    if (!mem) {
+        ReleaseDC(nullptr, screen);
+        return {};
+    }
 
     BITMAPINFO bmi{};
     bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
@@ -56,8 +60,8 @@ QImage grabScreenRect(const QRect& rect) {
     HBITMAP bitmap = CreateDIBSection(screen, &bmi, DIB_RGB_COLORS, &bits, nullptr, 0);
 
     QImage image;
-    if (bitmap && bits) {
-        HGDIOBJ old = SelectObject(mem, bitmap);
+    HGDIOBJ old = (bitmap && bits) ? SelectObject(mem, bitmap) : nullptr;
+    if (old && old != HGDI_ERROR) {
         // CAPTUREBLT includes layered (translucent) windows.
         if (BitBlt(mem, 0, 0, rect.width(), rect.height(), screen, rect.x(), rect.y(),
                    SRCCOPY | CAPTUREBLT)) {
