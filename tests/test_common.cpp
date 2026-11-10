@@ -39,6 +39,11 @@ private slots:
         QCOMPARE(s.ollamaModel, QStringLiteral("gemma4:e4b"));
         QVERIFY(!s.saveFolder.isEmpty());
     }
+    void settingsFileInRoamingAppData() {
+        const QString expected = QDir(qEnvironmentVariable("APPDATA")).filePath(
+            QStringLiteral("AutoAnonymizer/settings.ini"));
+        QCOMPARE(aa::AppSettings::filePath(), expected);
+    }
     void detectOptionsFromSettings() {
         aa::AppSettings s = aa::AppSettings::defaults();
         s.detectionMode = aa::DetectionMode::OcrRulesOnly;

@@ -467,37 +467,40 @@ One line per package while it runs. A new session uses this table to resume afte
 | 2026-11-10 | Workflow | Done | Agentic workflow, token rules and resume procedure written in `CLAUDE.md`. |
 | 2026-11-10 | M0 | In progress | Toolchain installed and logged (`docs/TOOLCHAIN.md`). Python moved to `python/`. Contracts, stubs, tray app, `tools/build.ps1`, golden data (`tests/golden/`), briefs (`docs/briefs/`) committed (71c52e1). `/caveman ultra` not available to subagents → briefs use `/caveman`. Static Qt vcpkg build started in the background (see "Next steps" step 1 to check or restart it); first app build + `test_common` not done yet. |
 | 2026-11-10 | M0 | In progress | First vcpkg run failed on ICU (host Qt build + space in path, §9). Fixed by using the static triplet as host triplet; rebuild restarted (only qtbase left; OpenCV, Clipper2, libpng, libjpeg-turbo, pcre2, zlib already built and cached). ONNX Runtime 1.31.1 pinned and rapidocr facts added to the M3 brief. `.gitattributes` added. |
+| 2026-11-10 | M0 | **Done** | Dependencies built (static Qt 6.11.3, OpenCV 4.14.0, Clipper2 2.0.1). App builds; `test_common` passes (7 tests). `AutoAnonymizer.exe` (RelWithDebInfo, no OCR models yet) = 31.7 MB, depends on system DLLs only (`icuuc.dll` is the Windows ICU forwarder in System32), idle RAM 23 MB, runs from an empty folder, single instance works (second launch exits with code 0). Fixes during M0: `tools/build.ps1` (VS dev shell overrides `VCPKG_ROOT`; PS 5.1 native stderr), tests use `QT_QPA_PLATFORM=offscreen` (QTEST_GUILESS_MAIN rejects `-platform`), settings file moved to `%APPDATA%` with INI section `[app]` instead of `general`. Not verified by Claude: clicking the tray menu entries (stub capture/editor). |
 
 ### Next steps
 
 Always kept current (rule in `CLAUDE.md` → "Documentation duty"). Do them in this order.
-Last updated: 2026-11-10, after the vcpkg host-triplet fix.
+Last updated: 2026-11-10, M0 closed. The user starts a NEW session for M1–M3 (to keep the
+context small); everything needed is below and in `CLAUDE.md`.
 
-1. **Finish the dependency build.** A `vcpkg install` (only qtbase left to build) was started in
-   the background on 2026-11-10, logging to `build/vcpkg-install.log`. Check whether it
-   finished: `Test-Path build/vcpkg_installed/x64-windows-static-release/lib/Qt6Core.lib`.
-   If it is missing (build interrupted or still running in a dead session), restart it from the
-   repository root in the background (already built packages come back from the binary cache):
-   `& "$env:USERPROFILE\vcpkg\vcpkg.exe" install --triplet x64-windows-static-release --host-triplet x64-windows-static-release --overlay-triplets=triplets --x-install-root=build/vcpkg_installed --disable-metrics *> build/vcpkg-install.log`
-   On failure, read the port's log named at the end of `build/vcpkg-install.log`.
-2. **First build + test:** `powershell -ExecutionPolicy Bypass -File tools/build.ps1 -Test test_common`.
-   Fix compile errors in the M0 files (contracts, stubs, app, tests) until it passes.
-3. **Check the skeleton:**
-   - `dumpbin /dependents build/default/bin/AutoAnonymizer.exe` (in the MSVC environment) lists
-     only system DLLs;
-   - the app starts, shows the tray icon and menu, "Capture full screen" opens the stub editor,
-     a second launch shows the "Already running" balloon, Exit quits.
-   Record the exe size.
-4. **Close M0:** update the History table (M0 → Done), this list, commit, push.
-5. **Start M1, M2, M3 in parallel** (3 coding agents, Opus 5.5 medium, `isolation: "worktree"`,
-   fresh, never fork). Prompt of each = `docs/briefs/M1-capture.md`, `M2-editor.md`,
-   `M3-detect.md` + `docs/briefs/_common.md`. Before starting them, fill the "Running work
-   packages" table above (branch and worktree path come from the agent result) and commit.
-6. **Merge M1–M3** following `CLAUDE.md` → "Merge procedure" (reviewer helper first; order:
-   detect, editor, capture; build + `ctest` after each), then do the manual capture/editor
-   check (§8). Update this file after each merge.
-7. **Start M4 and M5 in parallel** (`docs/briefs/M4-integration.md`, `M5-settings.md`), then
-   merge them, then wire `installAnalysisHandler()` (name reported by agent D) into
-   `src/app/main.cpp` and link `aa_analysis` in `src/app/CMakeLists.txt`.
-8. **Verification** (§8): full `ctest`, `py -3.13 python/compare_detection.py`, release build
+1. **Orient (new session).** Read `CLAUDE.md` and this whole file. Check the state:
+   `git log --oneline -5` (latest commit = "M0 done ..."), `git status` (clean),
+   `Test-Path build/vcpkg_installed/x64-windows-static-release/lib/Qt6Core.lib` (True).
+   If False (fresh clone or deleted `build/`), run `tools/build.ps1` once: the first configure
+   restores the dependencies from the vcpkg binary cache (minutes, not hours).
+   Sanity check: `powershell -ExecutionPolicy Bypass -File tools/build.ps1 -Test test_common`.
+2. **Optional manual check (user):** run `build/default/bin/AutoAnonymizer.exe`, right-click
+   the tray icon, "Capture full screen" must open the stub editor window with the screenshot;
+   "Exit" quits. (Not verified by Claude in M0.)
+3. **Start M1, M2, M3 in parallel** — 3 coding agents in ONE message, each with:
+   `subagent_type`: omit (general-purpose), `model: "opus"`, `effort: "medium"`,
+   `isolation: "worktree"`, `run_in_background`: default. Never `fork`.
+   Prompt = full text of the brief + full text of `docs/briefs/_common.md`:
+   - Agent A: `docs/briefs/M1-capture.md`
+   - Agent B: `docs/briefs/M2-editor.md`
+   - Agent C: `docs/briefs/M3-detect.md`
+   Right after launching, fill the "Running work packages" table (package, brief, branch,
+   worktree path, state `running`) from the launch results, then commit + push.
+   Agents build in their own worktree (`build/` is per worktree; dependencies come from the
+   binary cache). While they run, the orchestrator does not edit module code.
+4. **When each agent reports:** update its table row (`done` + commit hashes + test results),
+   then follow `CLAUDE.md` → "Merge procedure" (Sonnet `cavecrew-reviewer` on the branch
+   first; merge order detect, editor, capture; `tools/build.ps1 -Test .` after each merge).
+   Then the manual capture/editor check (§8). Update this file after each merge; commit + push.
+5. **Start M4 and M5 in parallel** (`docs/briefs/M4-integration.md`, `M5-settings.md`, same
+   agent settings), merge them, then wire `installAnalysisHandler()` (name reported by agent D)
+   into `src/app/main.cpp` and link `aa_analysis` in `src/app/CMakeLists.txt`.
+6. **Verification** (§8): full `ctest`, `py -3.13 python/compare_detection.py`, release build
    with `scripts/build-release.ps1`, portable-exe check, manual end-to-end checklist.

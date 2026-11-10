@@ -12,7 +12,7 @@ Contracts: `src/common/EditorApi.h`; `Models.h` (`RedactionSpec`, `RedactionStyl
 `DetectApi.h` (`aa::pixelateRect` for pixelate rendering: a stub now, the real one arrives with
 M3; just call it).
 Tests: add `tests/editor/CMakeLists.txt` using `aa_add_test(<name> SOURCES ... LIBS aa_editor)`.
-Tests run with `-platform offscreen`.
+Tests run on the offscreen platform (set by `aa_add_test`).
 
 Steps (commit after each):
 1. Canvas. `EditorWindow` (QMainWindow, WA_DeleteOnClose) with QGraphicsView/Scene; base image

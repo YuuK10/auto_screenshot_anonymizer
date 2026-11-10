@@ -22,7 +22,9 @@ const QStringList& sensitiveCategories() {
 }
 
 QString AppSettings::filePath() {
-    const QString base = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation);
+    // %APPDATA% (Roaming). QStandardPaths::GenericConfigLocation would be %LOCALAPPDATA%.
+    QString base = qEnvironmentVariable("APPDATA");
+    if (base.isEmpty()) base = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation);
     return QDir(base).filePath(QStringLiteral("AutoAnonymizer/settings.ini"));
 }
 
@@ -65,10 +67,10 @@ AppSettings AppSettings::load() {
         return c.isValid() ? c : def;
     };
 
-    s.startWithWindows = b("general/startWithWindows", s.startWithWindows);
-    s.closeEditorAfterCopyOrSave = b("general/closeEditorAfterCopyOrSave", s.closeEditorAfterCopyOrSave);
-    s.autoAnalyzeAfterCapture = b("general/autoAnalyzeAfterCapture", s.autoAnalyzeAfterCapture);
-    s.firstRunDone = b("general/firstRunDone", s.firstRunDone);
+    s.startWithWindows = b("app/startWithWindows", s.startWithWindows);
+    s.closeEditorAfterCopyOrSave = b("app/closeEditorAfterCopyOrSave", s.closeEditorAfterCopyOrSave);
+    s.autoAnalyzeAfterCapture = b("app/autoAnalyzeAfterCapture", s.autoAnalyzeAfterCapture);
+    s.firstRunDone = b("app/firstRunDone", s.firstRunDone);
 
     s.hotkeyRegion = str("hotkeys/region", s.hotkeyRegion);
     s.hotkeyFullScreen = str("hotkeys/fullScreen", s.hotkeyFullScreen);
@@ -118,10 +120,10 @@ void AppSettings::save() const {
     QDir().mkpath(QFileInfo(filePath()).absolutePath());
     QSettings q(filePath(), QSettings::IniFormat);
 
-    q.setValue(QStringLiteral("general/startWithWindows"), startWithWindows);
-    q.setValue(QStringLiteral("general/closeEditorAfterCopyOrSave"), closeEditorAfterCopyOrSave);
-    q.setValue(QStringLiteral("general/autoAnalyzeAfterCapture"), autoAnalyzeAfterCapture);
-    q.setValue(QStringLiteral("general/firstRunDone"), firstRunDone);
+    q.setValue(QStringLiteral("app/startWithWindows"), startWithWindows);
+    q.setValue(QStringLiteral("app/closeEditorAfterCopyOrSave"), closeEditorAfterCopyOrSave);
+    q.setValue(QStringLiteral("app/autoAnalyzeAfterCapture"), autoAnalyzeAfterCapture);
+    q.setValue(QStringLiteral("app/firstRunDone"), firstRunDone);
 
     q.setValue(QStringLiteral("hotkeys/region"), hotkeyRegion);
     q.setValue(QStringLiteral("hotkeys/fullScreen"), hotkeyFullScreen);

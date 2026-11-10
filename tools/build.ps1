@@ -15,7 +15,7 @@ param(
     [string]$Test = '',
     [switch]$Reconfigure
 )
-$ErrorActionPreference = 'Stop'
+$ErrorActionPreference = 'Continue'  # native tools write to stderr; exit codes are checked
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
 
@@ -24,9 +24,12 @@ if (-not $env:VSCMD_VER) {
     $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
     $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
     if (-not $vs) { throw 'MSVC not found (see docs/TOOLCHAIN.md).' }
+    $env:PATH = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer;$env:PATH"  # vswhere for VsDevCmd
     Import-Module (Join-Path $vs 'Common7\Tools\Microsoft.VisualStudio.DevShell.dll')
     Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments '-arch=x64 -host_arch=x64' | Out-Null
 }
+# The VS dev shell points VCPKG_ROOT to the vcpkg bundled with Visual Studio: always use ours.
+$env:VCPKG_ROOT = [Environment]::GetEnvironmentVariable('VCPKG_ROOT', 'User')
 if (-not $env:VCPKG_ROOT) { $env:VCPKG_ROOT = Join-Path $env:USERPROFILE 'vcpkg' }
 # winget-installed CMake/Ninja may not be on PATH in old shells; the VS-bundled ones also work.
 foreach ($p in (Get-ChildItem "$env:LOCALAPPDATA\Microsoft\WinGet\Packages" -Directory -ErrorAction SilentlyContinue |
@@ -46,20 +49,20 @@ function Show-Errors($log, $what) {
 }
 
 if ($Reconfigure -or -not (Test-Path "build/$Preset/CMakeCache.txt")) {
-    cmake --preset $Preset *> $cfgLog
+    cmd /c "cmake --preset $Preset > `"$cfgLog`" 2>&1"
     if ($LASTEXITCODE -ne 0) { Show-Errors $cfgLog 'Configure' }
     Write-Host "Configure OK"
 }
 
 $buildArgs = @('--build', "build/$Preset")
 if ($Target) { $buildArgs += @('--target', $Target) }
-cmake @buildArgs *> $bldLog
+cmd /c "cmake $($buildArgs -join ' ') > `"$bldLog`" 2>&1"
 if ($LASTEXITCODE -ne 0) { Show-Errors $bldLog 'Build' }
 $warn = (Select-String -Path $bldLog -Pattern 'warning C' | Measure-Object).Count
 Write-Host "Build OK ($warn compiler warnings, see $bldLog)"
 
 if ($Test) {
-    ctest --test-dir "build/$Preset" -R $Test --output-on-failure *> "build/$Preset-test.log"
+    cmd /c "ctest --test-dir build/$Preset -R `"$Test`" --output-on-failure > build/$Preset-test.log 2>&1"
     $rc = $LASTEXITCODE
     Select-String -Path "build/$Preset-test.log" -Pattern '(Test +#|tests passed|FAIL|Failed|FAILED)' | ForEach-Object { $_.Line }
     exit $rc
