@@ -27,12 +27,16 @@ struct AnalysisDeps {
     std::function<bool(QWidget* parent, const QString& title, const QString& text,
                        const QString& acceptText, const QString& rejectText)>
         ask;
+    // Modal error message with an OK button. Empty = a QMessageBox parented to `parent`.
+    std::function<void(QWidget* parent, const QString& title, const QString& text)> inform;
 };
 
 // Builds a handler with its own state (one analysis at a time per document).
 AnalysisHandler makeAnalysisHandler(AnalysisDeps deps = {});
 
 // setAnalysisHandler(makeAnalysisHandler()) with the real pipeline, settings and dialogs.
+// On QCoreApplication::aboutToQuit it removes the handler and stops every running analysis
+// (AnalysisWorker::shutdownAll). Call it after the QApplication is created.
 void installAnalysisHandler();
 
 }  // namespace aa

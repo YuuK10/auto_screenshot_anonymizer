@@ -51,6 +51,10 @@ public:
     // still called, with Detection::cancelled set when the pipeline noticed the request.
     void cancel();
     bool isRunning() const { return !thread_.isNull(); }
+    // Cancels every analysis still running in the process (all workers, including the threads
+    // of destroyed workers) and waits for them, `timeoutMs` in total. Returns true when every
+    // detection thread has finished. Called automatically on QCoreApplication::aboutToQuit.
+    static bool shutdownAll(int timeoutMs = 3000);
     // Token of the current (or last) run.
     CancelToken token() const { return token_; }
 

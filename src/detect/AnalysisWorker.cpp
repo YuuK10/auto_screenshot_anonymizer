@@ -1,8 +1,11 @@
 #include "AnalysisWorker.h"
 
+#include <QCoreApplication>
+#include <QDeadlineTimer>
 #include <QThread>
 
 #include <exception>
+#include <unordered_set>
 
 namespace aa {
 namespace detail {
@@ -18,7 +21,18 @@ public:
           image_(std::move(image)),
           generation_(generation),
           options_(std::move(options)),
-          token_(std::move(token)) {}
+          token_(std::move(token)) {
+        liveThreads().insert(this);
+    }
+    ~DetectThread() override { liveThreads().erase(this); }
+
+    // Every DetectThread object not yet deleted. Created and deleted on the GUI thread only.
+    static std::unordered_set<DetectThread*>& liveThreads() {
+        static std::unordered_set<DetectThread*> threads;
+        return threads;
+    }
+
+    const CancelToken& token() const { return token_; }
 
     // Read only after the thread has finished.
     const Detection& result() const { return result_; }
@@ -41,6 +55,8 @@ protected:
             result_ = Detection{};
             result_.error = QStringLiteral("Analysis failed: unknown error.");
         }
+        // A cancel that races with completion still marks the run cancelled, so its result is
+        // discarded on purpose: once the user pressed Cancel, nothing must be added.
         if (token_.isCancelled()) result_.cancelled = true;
         image_ = QImage();  // release the snapshot early
     }
@@ -80,6 +96,13 @@ AnalysisWorker::~AnalysisWorker() {
 bool AnalysisWorker::start(const QImage& image, quint64 generation, const DetectOptions& options) {
     if (isRunning()) return false;
     token_ = CancelToken();
+    // Once per process: stop every run before the application object and statics go away.
+    static bool quitHooked = false;
+    if (!quitHooked && QCoreApplication::instance()) {
+        quitHooked = true;
+        QObject::connect(QCoreApplication::instance(), &QCoreApplication::aboutToQuit,
+                         QCoreApplication::instance(), [] { AnalysisWorker::shutdownAll(); });
+    }
     auto* t = new detail::DetectThread(detect_, image, generation, options, token_);
     thread_ = t;
     // Context object = this: the connections are removed automatically if the worker dies first.
@@ -93,6 +116,15 @@ bool AnalysisWorker::start(const QImage& image, quint64 generation, const Detect
 
 void AnalysisWorker::cancel() {
     if (isRunning()) token_.cancel();
+}
+
+bool AnalysisWorker::shutdownAll(int timeoutMs) {
+    const auto& threads = detail::DetectThread::liveThreads();
+    for (detail::DetectThread* t : threads) t->token().cancel();
+    const QDeadlineTimer deadline(timeoutMs);
+    bool allFinished = true;
+    for (detail::DetectThread* t : threads) allFinished = t->wait(deadline) && allFinished;
+    return allFinished;
 }
 
 void AnalysisWorker::threadFinished(detail::DetectThread* t) {

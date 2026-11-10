@@ -2,7 +2,9 @@
 
 #include "DetectApi.h"
 
+#include <QCoreApplication>
 #include <QMessageBox>
+#include <QPointer>
 #include <QPushButton>
 #include <QSize>
 
@@ -15,12 +17,24 @@ namespace {
 
 bool messageBoxAsk(QWidget* parent, const QString& title, const QString& text, const QString& acceptText,
                    const QString& rejectText) {
-    QMessageBox box(QMessageBox::Question, title, text, QMessageBox::NoButton, parent);
-    QPushButton* accept = box.addButton(acceptText, QMessageBox::AcceptRole);
-    box.addButton(rejectText, QMessageBox::RejectRole);
-    box.setDefaultButton(accept);
-    box.exec();
-    return box.clickedButton() == accept;
+    // Heap box: if the parent editor is destroyed during exec(), it deletes the box with it.
+    auto* box = new QMessageBox(QMessageBox::Question, title, text, QMessageBox::NoButton, parent);
+    const QPointer<QMessageBox> guard(box);
+    QPushButton* accept = box->addButton(acceptText, QMessageBox::AcceptRole);
+    box->addButton(rejectText, QMessageBox::RejectRole);
+    box->setDefaultButton(accept);
+    box->exec();
+    if (!guard) return false;  // the window went away: treat as Cancel
+    const bool accepted = box->clickedButton() == accept;
+    delete box;
+    return accepted;
+}
+
+void messageBoxInform(QWidget* parent, const QString& title, const QString& text) {
+    auto* box = new QMessageBox(QMessageBox::Warning, title, text, QMessageBox::Ok, parent);
+    const QPointer<QMessageBox> guard(box);
+    box->exec();
+    delete guard.data();
 }
 
 // State shared by the three handler functions.
@@ -29,6 +43,7 @@ public:
     explicit AnalysisController(AnalysisDeps deps) : deps_(std::move(deps)) {
         if (!deps_.loadSettings) deps_.loadSettings = [] { return AppSettings::load(); };
         if (!deps_.ask) deps_.ask = messageBoxAsk;
+        if (!deps_.inform) deps_.inform = messageBoxInform;
     }
 
     ~AnalysisController() {
@@ -58,7 +73,7 @@ public:
             const std::weak_ptr<Session> weak = slot;
             s.worker->setProgressHandler([weak](DetectStage, const QString& message) {
                 const auto session = weak.lock();
-                if (!session || session->closed) return;
+                if (!session || session->closed || session->cancelling) return;
                 session->doc->setAnalysisProgress(true, -1, message);
             });
             s.worker->setFinishedHandler([this, weak](const Detection& result, quint64 generation) {
@@ -66,6 +81,7 @@ public:
                     finished(session, result, generation);
             });
         }
+        s.cancelling = false;
         doc->setAnalysisProgress(true, -1, QStringLiteral("Analyzing..."));
         s.worker->start(image, doc->baseGeneration(), detectOptionsFrom(s.settings));
     }
@@ -76,6 +92,7 @@ public:
         Session& s = *it->second;
         if (!s.worker || !s.worker->isRunning()) return;
         s.worker->cancel();
+        s.cancelling = true;  // later stage updates must not overwrite "Cancelling..."
         // The progress bar stays until the pipeline returns, so no second run can overlap.
         doc->setAnalysisProgress(true, -1, QStringLiteral("Cancelling..."));
     }
@@ -93,6 +110,7 @@ private:
         IEditorDocument* doc = nullptr;  // never used once `closed` is set
         AnalysisWorker* worker = nullptr;
         bool closed = false;
+        bool cancelling = false;  // cancel requested for the running analysis
         AppSettings settings;  // settings of the last started run
         QSize imageSize;       // size of the last snapshot
     };
@@ -116,16 +134,25 @@ private:
             doc->showStatus(QStringLiteral("Analysis cancelled."));
             return;
         }
+        if (!result.error.isEmpty() && result.boxes.isEmpty()) {
+            // Nothing to fall back to: report the error only.
+            doc->showStatus(QStringLiteral("Analysis failed: %1").arg(result.error), 15000);
+            const QPointer<QWidget> window = doc->window();
+            deps_.inform(window, QStringLiteral("Analysis failed"), result.error);
+            return;
+        }
         if (!result.error.isEmpty()) {
             const QString text =
                 QStringLiteral("%1\n\nThe OCR + rules results (%2 regions) are available without the AI.")
                     .arg(result.error)
                     .arg(result.boxes.size());
-            const bool useFallback = deps_.ask(doc->window(), QStringLiteral("Analysis failed"), text,
+            const QPointer<QWidget> window = doc->window();
+            const bool hadWindow = !window.isNull();
+            const bool useFallback = deps_.ask(window, QStringLiteral("Analysis failed"), text,
                                                QStringLiteral("Use OCR + rules results"),
                                                QStringLiteral("Cancel"));
-            // The window may have been closed while the message box was open.
-            if (session->closed) return;
+            // The window may have been closed or destroyed while the message box was open.
+            if (session->closed || (hadWindow && window.isNull())) return;
             if (!useFallback) {
                 doc->showStatus(QStringLiteral("Analysis failed: %1").arg(result.error));
                 return;
@@ -138,10 +165,12 @@ private:
                     const QStringList& warnings) {
         IEditorDocument* doc = session->doc;
         if (doc->baseGeneration() != generation) {
-            const bool rerun = deps_.ask(doc->window(), QStringLiteral("Analysis"),
+            const QPointer<QWidget> window = doc->window();
+            const bool hadWindow = !window.isNull();
+            const bool rerun = deps_.ask(window, QStringLiteral("Analysis"),
                                          QStringLiteral("The image changed during the analysis. Run it again?"),
                                          QStringLiteral("Yes"), QStringLiteral("No"));
-            if (session->closed) return;
+            if (session->closed || (hadWindow && window.isNull())) return;
             if (rerun) start(doc);
             else doc->showStatus(QStringLiteral("Analysis results discarded: the image changed."));
             return;
@@ -198,6 +227,16 @@ AnalysisHandler makeAnalysisHandler(AnalysisDeps deps) {
     return h;
 }
 
-void installAnalysisHandler() { setAnalysisHandler(makeAnalysisHandler()); }
+void installAnalysisHandler() {
+    setAnalysisHandler(makeAnalysisHandler());
+    if (QCoreApplication* app = QCoreApplication::instance()) {
+        // On exit: drop the controller (cancels every session) before the statics go away,
+        // then stop the detection threads. Connected first, so it runs before the worker hook.
+        QObject::connect(app, &QCoreApplication::aboutToQuit, app, [] {
+            setAnalysisHandler(AnalysisHandler{});
+            AnalysisWorker::shutdownAll();
+        });
+    }
+}
 
 }  // namespace aa

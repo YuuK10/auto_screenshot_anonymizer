@@ -25,6 +25,7 @@ struct DocLog {
     QStringList statuses;
     bool progressRunning = false;
     QString progressText;
+    QStringList progressTexts;  // every text passed to setAnalysisProgress, in order
 };
 
 class FakeDocument : public IEditorDocument {
@@ -41,6 +42,7 @@ public:
     void setAnalysisProgress(bool running, int, const QString& text) override {
         log_->progressRunning = running;
         log_->progressText = text;
+        log_->progressTexts << text;
     }
     void showStatus(const QString& message, int) override { log_->statuses << message; }
     QWidget* window() override { return nullptr; }
@@ -80,6 +82,8 @@ struct FakeDetect {
             if (block) {
                 while (!release.tryAcquire(1, 10)) {
                     if (token.isCancelled()) {
+                        // A stage update arriving after the cancel request.
+                        if (progress) progress(DetectStage::Ai, QStringLiteral("Asking the AI model..."));
                         Detection d = result;
                         d.cancelled = true;
                         return d;
@@ -103,6 +107,7 @@ AppSettings testSettings() {
 struct Harness {
     FakeDetect detect;
     int askCount = 0;
+    int informCount = 0;
     QString lastAskText;
     bool askAnswer = false;
     AnalysisHandler handler;
@@ -116,6 +121,7 @@ struct Harness {
             lastAskText = text;
             return askAnswer;
         };
+        deps.inform = [this](QWidget*, const QString&, const QString&) { ++informCount; };
         handler = makeAnalysisHandler(deps);
     }
 };
@@ -142,6 +148,9 @@ private slots:
     void closingDuringRunIsSafe();
     void errorFallbackAddsRulesResults();
     void errorCancelAddsNothing();
+    void errorWithoutBoxesOnlyInforms();
+    void cancellingTextNotOverwritten();
+    void shutdownAllStopsRunningThreads();
 };
 
 void TestAnalysis::workerRunsOffGuiThreadAndReportsOnGuiThread() {
@@ -379,6 +388,49 @@ void TestAnalysis::errorCancelAddsNothing() {
     QCOMPARE(log->adds.size(), 0);
     QVERIFY(!log->progressRunning);
     h.handler.closing(&doc);
+}
+
+void TestAnalysis::errorWithoutBoxesOnlyInforms() {
+    Harness h;
+    h.detect.result.error = QStringLiteral("OCR models could not be loaded.");
+    auto log = std::make_shared<DocLog>();
+    FakeDocument doc(log);
+    h.handler.start(&doc);
+    QTRY_COMPARE(h.informCount, 1);
+    settle();
+    QCOMPARE(h.askCount, 0);
+    QCOMPARE(log->adds.size(), 0);
+    QVERIFY(!log->progressRunning);
+    h.handler.closing(&doc);
+}
+
+void TestAnalysis::cancellingTextNotOverwritten() {
+    Harness h;
+    h.detect.block = true;
+    auto log = std::make_shared<DocLog>();
+    FakeDocument doc(log);
+    h.handler.start(&doc);
+    settle();  // let the first stage update arrive
+    h.handler.cancel(&doc);
+    QCOMPARE(log->progressText, QStringLiteral("Cancelling..."));
+    QTRY_VERIFY(!log->progressRunning);
+    const qsizetype i = log->progressTexts.indexOf(QStringLiteral("Cancelling..."));
+    QVERIFY(i >= 0);
+    QCOMPARE(log->progressTexts.size(), i + 2);  // only the final "hide" call follows
+    QVERIFY(!log->progressTexts.contains(QStringLiteral("Asking the AI model...")));
+    h.handler.closing(&doc);
+}
+
+void TestAnalysis::shutdownAllStopsRunningThreads() {
+    FakeDetect fake;
+    fake.block = true;
+    AnalysisWorker worker(fake.fn());
+    QVERIFY(worker.start(QImage(10, 10, QImage::Format_ARGB32), 1, DetectOptions{}));
+    QTRY_COMPARE(fake.calls.load(), 1);
+    QVERIFY(AnalysisWorker::shutdownAll(3000));
+    QVERIFY(worker.token().isCancelled());
+    settle();
+    QVERIFY(!worker.isRunning());
 }
 
 QTEST_MAIN(TestAnalysis)
