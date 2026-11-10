@@ -473,7 +473,7 @@ One line per package while it runs. A new session uses this table to resume afte
 | M3-detect (agent C) | `docs/briefs/M3-detect.md` | `worktree-agent-a7be086ec26cfe8ff` | `.claude/worktrees/agent-a7be086ec26cfe8ff` | **merged** (bdeeafa, 9b5e108, f45b710, 092a4a9, review fixes 6679f56; 8 detect tests pass; PARITY OK) |
 | M4-integration (agent D) | `docs/briefs/M4-integration.md` | `worktree-agent-a84c0b3a60ff825f1` | `.claude/worktrees/agent-a84c0b3a60ff825f1` | **merged** (747f359, 739b3e2, 28b84e1, review fixes 3dc4f3c; merge 2085ecd; test_analysis 15 cases pass) |
 | M5-settings (agent E) | `docs/briefs/M5-settings.md` | `worktree-agent-ab78471a3d6a411d9` | `.claude/worktrees/agent-ab78471a3d6a411d9` | **merged** (d898715, 0a22377, review fixes 79d901c; merge 550c16f; test_settings 10 cases pass) |
-| V1-fixes (verification) | `docs/briefs/V1-fixes.md` | `worktree-agent-<id>` (see the commit after this one; `git branch --list "worktree-agent-*"`) | `.claude/worktrees/agent-<id>` | **running** (started from the commit that added this row) |
+| V1-fixes (verification) | `docs/briefs/V1-fixes.md` | `worktree-agent-a308cedd8136bfe04` | `.claude/worktrees/agent-a308cedd8136bfe04` | **running** (started from `5f087e6`) |
 
 Feature branch (orchestrator) for M4–M5: `claude/m4-m5-6bad21`, worktree
 `.claude/worktrees/m4-m5-6bad21`, cut from `claude/ai-screenshot-app-continue-45269f` (`92b9ad4`)
