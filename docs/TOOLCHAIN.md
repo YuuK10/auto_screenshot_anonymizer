@@ -60,5 +60,9 @@ Project-local files (not installed system-wide): the repository's `build/` folde
 
 - vcpkg triplet: `x64-windows-static-release` (overlay in `triplets/`): static libraries, static
   CRT (/MT), release only. Build the app as `Release` or `RelWithDebInfo`, never `Debug`.
+  It is used as both target and host triplet (`--host-triplet`), see `docs/PLAN.md` §9.
+- The first, failed vcpkg run (default host triplet) left extra packages for `x64-windows` in
+  the binary cache (`%LOCALAPPDATA%\vcpkg\archives`) and in `%USERPROFILE%\vcpkg\buildtrees`;
+  they are removed with those folders.
 - vcpkg downloads its own copies of some tools (e.g. a pinned CMake, 7-Zip, PowerShell Core)
   into `%USERPROFILE%\vcpkg\downloads`; they are removed with the vcpkg folder.

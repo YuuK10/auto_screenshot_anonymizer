@@ -215,8 +215,15 @@ prompt they must accept).
 
   The rapidocr package also contains its `config.yaml` with the exact det/rec parameters
   (limit side length, `thresh`, `box_thresh`, `unclip_ratio`, rec image shape, etc.) and the
-  word-box computation code — read them before porting (M3). The rec character dictionary is
-  probably stored in the ONNX model metadata (rapidocr reads it from there); verify.
+  word-box computation code. Exact parameters, model I/O shapes and the source files to port are
+  recorded in `docs/briefs/M3-detect.md` ("Facts already gathered"). The rec character
+  dictionary is stored in the rec model metadata (key `character`).
+- Ollama models installed: `gemma4:e4b` (default, 6.6 GB), `gemma4:e2b`, `gemma3:4b`, `qwen3:4b`.
+- Windows setting "Use the Print screen key to open screen capture"
+  (`HKCU\Control Panel\Keyboard\PrintScreenKeyForSnippingEnabled`) is **0 (off)** on this
+  machine. To test the hook against the Snipping Tool (§8), turn it on temporarily.
+- The repository path contains a space (`Auto anonymizer`). Autotools-based vcpkg ports (e.g.
+  ICU) fail to configure under such a path; see §9.
 
 ---
 
@@ -429,6 +436,12 @@ Port 1:1, using the Python files as the spec:
   `qt_add_executable` / `qt_import_plugins` this is automatic for static builds — verify.
 - `QRegularExpression` needs `UseUnicodePropertiesOption` for Python-like `\w` / `\b`.
 - Detection logs currently go to stderr in Python; the C++ worker reports progress via signals.
+- vcpkg: the host triplet must be the same static triplet (`--host-triplet
+  x64-windows-static-release`, `VCPKG_HOST_TRIPLET` in `CMakePresets.json`). With the default
+  host triplet (`x64-windows`), vcpkg builds a second, host Qt with all default features (ICU,
+  OpenSSL, PostgreSQL...), and ICU's autotools configure fails because of the space in the
+  repository path ("C compiler cannot create executables", LNK1104 on `anonymizer\...`).
+  Never add a dependency whose port uses autotools/make without checking this.
 
 ---
 
@@ -453,18 +466,19 @@ One line per package while it runs. A new session uses this table to resume afte
 | 2026-11-10 | Planning | Done | Plan approved by the user. Nothing installed, no code written yet. |
 | 2026-11-10 | Workflow | Done | Agentic workflow, token rules and resume procedure written in `CLAUDE.md`. |
 | 2026-11-10 | M0 | In progress | Toolchain installed and logged (`docs/TOOLCHAIN.md`). Python moved to `python/`. Contracts, stubs, tray app, `tools/build.ps1`, golden data (`tests/golden/`), briefs (`docs/briefs/`) committed (71c52e1). `/caveman ultra` not available to subagents → briefs use `/caveman`. Static Qt vcpkg build started in the background (see "Next steps" step 1 to check or restart it); first app build + `test_common` not done yet. |
+| 2026-11-10 | M0 | In progress | First vcpkg run failed on ICU (host Qt build + space in path, §9). Fixed by using the static triplet as host triplet; rebuild restarted (only qtbase left; OpenCV, Clipper2, libpng, libjpeg-turbo, pcre2, zlib already built and cached). ONNX Runtime 1.31.1 pinned and rapidocr facts added to the M3 brief. `.gitattributes` added. |
 
 ### Next steps
 
 Always kept current (rule in `CLAUDE.md` → "Documentation duty"). Do them in this order.
-Last updated: 2026-11-10, after commit 71c52e1.
+Last updated: 2026-11-10, after the vcpkg host-triplet fix.
 
-1. **Finish the dependency build.** A `vcpkg install` of static Qt 6 / OpenCV / Clipper2 was
-   started in the background on 2026-11-10. Check whether it finished:
-   `Test-Path build/vcpkg_installed/x64-windows-static-release/lib/Qt6Core.lib`.
+1. **Finish the dependency build.** A `vcpkg install` (only qtbase left to build) was started in
+   the background on 2026-11-10, logging to `build/vcpkg-install.log`. Check whether it
+   finished: `Test-Path build/vcpkg_installed/x64-windows-static-release/lib/Qt6Core.lib`.
    If it is missing (build interrupted or still running in a dead session), restart it from the
    repository root in the background (already built packages come back from the binary cache):
-   `& "$env:USERPROFILE\vcpkg\vcpkg.exe" install --triplet x64-windows-static-release --overlay-triplets=triplets --x-install-root=build/vcpkg_installed --disable-metrics *> build/vcpkg-install.log`
+   `& "$env:USERPROFILE\vcpkg\vcpkg.exe" install --triplet x64-windows-static-release --host-triplet x64-windows-static-release --overlay-triplets=triplets --x-install-root=build/vcpkg_installed --disable-metrics *> build/vcpkg-install.log`
    On failure, read the port's log named at the end of `build/vcpkg-install.log`.
 2. **First build + test:** `powershell -ExecutionPolicy Bypass -File tools/build.ps1 -Test test_common`.
    Fix compile errors in the M0 files (contracts, stubs, app, tests) until it passes.

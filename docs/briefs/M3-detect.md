@@ -19,6 +19,29 @@ Internal test seams: put helper declarations in your own `src/detect/DetectInter
 (find spans, parse JSON, normalise category, build prompt/schema, map a model answer onto OCR
 lines, span to box, run rules).
 
+Facts already gathered by the orchestrator (do not re-research them):
+- ONNX Runtime: Python uses 1.31.1. Official asset `onnxruntime-win-x64-1.31.1.zip`,
+  82 929 944 bytes, SHA256 `5869e26bb25314375f2d5ef1877e3ea06b1543d6c710e6e4a1ec2f7177ab4b2c`,
+  URL https://github.com/microsoft/onnxruntime/releases/download/v1.31.1/onnxruntime-win-x64-1.31.1.zip
+  (use `URL_HASH SHA256=...` in FetchContent).
+- rapidocr `config.yaml` values in use: Global text_score 0.5, use_det/cls/rec true,
+  min_side_len 30, max_side_len 2000, use_vertical_padding true, min_height 30,
+  width_height_ratio 8. Det (PP-OCRv6 small): limit_side_len 736, limit_type min,
+  mean/std 0.5, thresh 0.3, box_thresh 0.5, max_candidates 1000, unclip_ratio 1.6,
+  use_dilation true, score_mode fast. Cls (PP-OCRv4 mobile): image shape 3x48x192, batch 6,
+  thresh 0.9, labels ["0", "180"]. Rec (PP-OCRv6 small): image shape 3x48x320, batch 6.
+  The Python wrapper calls the engine with `return_word_box=True` (see `python/auto_anonymizer/ocr.py`).
+- Models: det input `x` [N,3,H,W]; rec input `x` [N,3,48,W], output [N,T,18710];
+  the rec character dictionary is in the rec model metadata key `character` (18 708 lines);
+  rapidocr inserts "blank" at index 0 and appends " " at the end (`ch_ppocr_rec/utils.py`
+  lines 59–62), hence 18 710 classes.
+  Det model has no metadata.
+- rapidocr sources to port (in the package folder above, line counts): `main.py` (571,
+  orchestration, pre-processing, vertical padding, sorting), `utils/process_img.py` (199),
+  `ch_ppocr_det/main.py` (96) + `utils.py` (319, DBNet post-processing), `ch_ppocr_cls/main.py`
+  (106) + `utils.py` (79), `ch_ppocr_rec/main.py` (183) + `utils.py` (186, CTC decode),
+  `cal_rec_boxes/main.py` (335, word boxes). Ignore other inference engines.
+
 Notes:
 - Python string indices are Unicode code points; QString is UTF-16. Convert when comparing
   with golden spans (non-BMP characters are unlikely but handle them).
@@ -36,9 +59,7 @@ Steps (commit after each; work golden test by golden test):
    max(1, w / pixelSize) x max(1, h / pixelSize), NEAREST upscale), `applyRedaction`.
    Tests: `test_merge` (exact), `test_pixelate` (compare with `pixelate_*.png`; allow at most
    1 level difference per channel; report the max difference you get).
-3. ONNX Runtime: pin the official `onnxruntime-win-x64` release matching the Python one
-   (1.31.1 if available, else the closest; record the version and SHA256) via CMake
-   FetchContent. Embed `onnxruntime.dll` as a Qt resource; at first use extract it to
+3. ONNX Runtime 1.31.1 (asset, size and SHA256 above) via CMake FetchContent. Embed `onnxruntime.dll` as a Qt resource; at first use extract it to
    `%LOCALAPPDATA%\AutoAnonymizer\runtime\<ort-version>\` (skip if present and same size),
    `LoadLibraryW` it, `GetProcAddress("OrtGetApiBase")`, then `Ort::InitApi(...)` with the C++
    wrapper in `ORT_API_MANUAL_INIT` mode. Nothing must link against `onnxruntime.lib`.
