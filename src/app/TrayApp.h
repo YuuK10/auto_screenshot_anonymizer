@@ -22,6 +22,9 @@ public:
 
 public slots:
     void capture(aa::CaptureMode mode);
+    // Same as capture(), started after the tray menu / tray click has faded out, so that the
+    // menu is not part of the screen grab.
+    void captureFromTray(aa::CaptureMode mode);
     void openImageFile();
     void editClipboardImage();
     void showSettings();

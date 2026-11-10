@@ -15,6 +15,7 @@
 #include <QMessageBox>
 #include <QPainter>
 #include <QSystemTrayIcon>
+#include <QTimer>
 
 namespace aa {
 
@@ -65,9 +66,11 @@ bool TrayApp::start() {
     }
 
     menu_ = new QMenu;
-    menu_->addAction(QStringLiteral("Capture region"), this, [this] { capture(CaptureMode::Region); });
-    menu_->addAction(QStringLiteral("Capture full screen"), this, [this] { capture(CaptureMode::FullScreen); });
-    menu_->addAction(QStringLiteral("Capture all monitors"), this, [this] { capture(CaptureMode::AllMonitors); });
+    menu_->addAction(QStringLiteral("Capture region"), this, [this] { captureFromTray(CaptureMode::Region); });
+    menu_->addAction(QStringLiteral("Capture full screen"), this,
+                     [this] { captureFromTray(CaptureMode::FullScreen); });
+    menu_->addAction(QStringLiteral("Capture all monitors"), this,
+                     [this] { captureFromTray(CaptureMode::AllMonitors); });
     menu_->addSeparator();
     menu_->addAction(QStringLiteral("Open image..."), this, &TrayApp::openImageFile);
     menu_->addAction(QStringLiteral("Edit image from clipboard"), this, &TrayApp::editClipboardImage);
@@ -80,7 +83,8 @@ bool TrayApp::start() {
     tray_->setToolTip(QStringLiteral("AutoAnonymizer"));
     tray_->setContextMenu(menu_);
     connect(tray_, &QSystemTrayIcon::activated, this, [this](QSystemTrayIcon::ActivationReason r) {
-        if (r == QSystemTrayIcon::DoubleClick || r == QSystemTrayIcon::Trigger) capture(CaptureMode::Region);
+        if (r == QSystemTrayIcon::DoubleClick || r == QSystemTrayIcon::Trigger)
+            captureFromTray(CaptureMode::Region);
     });
     tray_->show();
 
@@ -108,6 +112,13 @@ void TrayApp::applyHotkeys() {
 void TrayApp::capture(CaptureMode mode) {
     startCapture(mode, CaptureOptions{settings_.showMagnifier},
                  [this](const QImage& img) { onCaptured(img); });
+}
+
+void TrayApp::captureFromTray(CaptureMode mode) {
+    // The screen is grabbed as soon as capture() runs; the tray menu's fade-out animation
+    // (about 150 ms) would otherwise appear in the frozen image.
+    constexpr int kMenuFadeDelayMs = 200;
+    QTimer::singleShot(kMenuFadeDelayMs, this, [this, mode] { capture(mode); });
 }
 
 void TrayApp::onCaptured(const QImage& image) {

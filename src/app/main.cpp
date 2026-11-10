@@ -1,11 +1,14 @@
+#include "AnalysisController.h"
 #include "DetectApi.h"
 #include "EditorApi.h"
 #include "TrayApp.h"
 
 #include <QApplication>
 #include <QCoreApplication>
+#include <QFuture>
 #include <QLocalServer>
 #include <QLocalSocket>
+#include <QtConcurrent/QtConcurrentRun>
 
 namespace {
 // One instance per Windows user session.
@@ -43,6 +46,9 @@ int main(int argc, char* argv[]) {
     QLocalServer server;
     server.listen(instanceKey());
 
+    // Editor "Analyze" button -> detection pipeline (M4). Must run before any editor opens.
+    aa::installAnalysisHandler();
+
     aa::TrayApp tray;
     QObject::connect(&server, &QLocalServer::newConnection, &tray, [&] {
         while (QLocalSocket* s = server.nextPendingConnection()) {
@@ -51,5 +57,16 @@ int main(int argc, char* argv[]) {
         }
     });
     if (!tray.start()) return 1;
+
+    // Load ONNX Runtime and the OCR models in the background so the first analysis does not
+    // pay the load time. warmUpDetector() is thread-safe and idempotent: an analysis started
+    // meanwhile simply waits for the same load. A failure is reported again by that analysis.
+    QFuture<void> warmUp = QtConcurrent::run([] {
+        QString error;
+        if (!aa::warmUpDetector(&error)) qWarning("Detector warm-up failed: %s", qPrintable(error));
+    });
+    // The load cannot be interrupted; wait for it before static teardown at exit.
+    QObject::connect(&app, &QCoreApplication::aboutToQuit, [&warmUp] { warmUp.waitForFinished(); });
+
     return QApplication::exec();
 }
