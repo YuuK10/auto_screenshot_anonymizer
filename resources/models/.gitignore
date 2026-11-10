@@ -1,0 +1,2 @@
+# OCR models are copied from the rapidocr package at build time (AA_RAPIDOCR_MODELS_DIR); never commit them.
+*.onnx
