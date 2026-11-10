@@ -10,6 +10,12 @@ Owned: `src/editor/analysis/**`, `src/detect/AnalysisWorker.h`, `src/detect/Anal
 `src/editor/analysis/CMakeLists.txt` (a library `aa_analysis`). The orchestrator links it into
 the app and calls your `installAnalysisHandler()` in `src/app/main.cpp` (report the exact
 function name and header).
+Build wiring (prepared by the orchestrator): the root `CMakeLists.txt` adds
+`src/editor/analysis` (after `src/editor`) when its `CMakeLists.txt` exists, and
+`tests/CMakeLists.txt` adds `tests/editor/analysis` the same way. `src/detect/CMakeLists.txt` is
+NOT yours: compile `src/detect/AnalysisWorker.cpp` inside `aa_analysis`
+(`${PROJECT_SOURCE_DIR}/src/detect/AnalysisWorker.cpp`). Register the test with the
+`aa_add_test(test_analysis SOURCES ... LIBS aa_analysis ...)` helper.
 Contracts: `EditorApi.h` (`AnalysisHandler`, `IEditorDocument`), `DetectApi.h` (`detect`,
 `finalizeBoxes`, `CancelToken`, `detectOptionsFrom`), `AppSettings.h`.
 
