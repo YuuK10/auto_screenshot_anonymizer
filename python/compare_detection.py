@@ -8,12 +8,17 @@ For every image in samples/ it runs python detect.detect(provider=None) and
   - the box IoU: every Python box is matched with the C++ box of the same category and text
     with the best IoU (0 when there is none); mean and minimum per image.
 
+The C++ CLI runs with default settings: its APPDATA environment variable points to a fresh
+empty temporary directory (removed afterwards), so the user's
+%APPDATA%\\AutoAnonymizer\\settings.ini (unchecked categories, padding, custom rules) is not read.
+
 Usage:  py -3.13 python/compare_detection.py [--exe build/default/bin/AutoAnonymizer.exe]
 Exit code 0 when every image has >= 95 % line text match and a minimum box IoU >= 0.9.
 """
 
 import argparse
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -40,12 +45,13 @@ def iou(a, b) -> float:
     return inter / (area(a) + area(b) - inter)
 
 
-def run_cpp(exe: Path, image: Path, tmp: Path) -> dict:
+def run_cpp(exe: Path, image: Path, tmp: Path, env: dict) -> dict:
     src = image
     if image.suffix.lower() not in QT_FORMATS:  # Qt has no WebP decoder: same pixels as PNG
         src = tmp / (image.stem + ".png")
         Image.open(image).convert("RGB").save(src)
-    out = subprocess.run([str(exe), "--detect-json", str(src), "--no-ai"], capture_output=True, timeout=600)
+    out = subprocess.run([str(exe), "--detect-json", str(src), "--no-ai"], capture_output=True, timeout=600,
+                         env=env)
     if not out.stdout.strip():
         raise RuntimeError(f"no output from {exe} (exit code {out.returncode}): {out.stderr.decode(errors='replace')}")
     return json.loads(out.stdout.decode("utf-8"))
@@ -94,9 +100,11 @@ def main() -> int:
     images = sorted(p for p in SAMPLES.iterdir()
                     if p.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp") and "_anonymized" not in p.stem)
     all_ok = True
-    with tempfile.TemporaryDirectory() as tmp:
+    # An empty APPDATA means no settings.ini: the C++ CLI then uses the default settings.
+    with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as appdata:
+        env = dict(os.environ, APPDATA=appdata)
         for image in images:
-            ok, line = compare(image, run_cpp(args.exe, image, Path(tmp)))
+            ok, line = compare(image, run_cpp(args.exe, image, Path(tmp), env))
             all_ok &= ok
             print(line, flush=True)
     print("PARITY OK" if all_ok else "PARITY FAILED")
