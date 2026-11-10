@@ -1,0 +1,178 @@
+// Settings module tests: dialog round-trip, validation, file name preview, hotkey field.
+#include "HotkeyEdit.h"
+#include "SettingsDialog.h"
+
+#include <QLabel>
+#include <QLineEdit>
+#include <QTest>
+
+using namespace aa;
+using namespace aa::settings;
+
+namespace {
+
+// Every field set to a non-default value.
+AppSettings nonDefaultSettings() {
+    AppSettings s = AppSettings::defaults();
+    s.startWithWindows = true;
+    s.closeEditorAfterCopyOrSave = true;
+    s.autoAnalyzeAfterCapture = true;
+    s.firstRunDone = true;
+    s.hotkeyRegion = QStringLiteral("Alt+Print");
+    s.hotkeyFullScreen = QStringLiteral("Ctrl+Shift+F9");
+    s.hotkeyAllMonitors = QString();  // disabled
+    s.showMagnifier = false;
+    s.saveFolder = QStringLiteral("C:\\Temp\\shots");
+    s.filenamePattern = QStringLiteral("shot_{yyyy}{MM}{dd}");
+    s.defaultFormat = QStringLiteral("jpg");
+    s.jpgQuality = 77;
+    s.strokeColor = QColor(10, 20, 30);
+    s.fillColor = QColor(40, 50, 60, 128);
+    s.lineWidth = 7;
+    s.fontFamily = QStringLiteral("Some Font That Is Not Installed");
+    s.fontSize = 21;
+    s.redactionStyle = RedactionStyle::SolidBox;
+    s.detectionMode = DetectionMode::OcrRulesOnly;
+    s.ollamaHost = QStringLiteral("http://example.invalid:1234");
+    s.ollamaModel = QStringLiteral("custom-model:7b");
+    s.think = false;
+    s.timeoutSec = 123;
+    s.maxSide = 2048;
+    s.enabledCategories = {sensitiveCategories().at(0), sensitiveCategories().at(2)};
+    s.padding = 9;
+    s.pixelSize = 17;
+    s.boxColor = QColor(200, 100, 0);
+    s.customRules = {CustomRule{QStringLiteral("TICKET-(\\d+)"), sensitiveCategories().at(1), 1},
+                     CustomRule{QStringLiteral("secret\\w*"), QStringLiteral("other"), 0}};
+    return s;
+}
+
+void compareAll(const AppSettings& a, const AppSettings& b) {
+    QCOMPARE(a.startWithWindows, b.startWithWindows);
+    QCOMPARE(a.closeEditorAfterCopyOrSave, b.closeEditorAfterCopyOrSave);
+    QCOMPARE(a.autoAnalyzeAfterCapture, b.autoAnalyzeAfterCapture);
+    QCOMPARE(a.firstRunDone, b.firstRunDone);
+    QCOMPARE(a.hotkeyRegion, b.hotkeyRegion);
+    QCOMPARE(a.hotkeyFullScreen, b.hotkeyFullScreen);
+    QCOMPARE(a.hotkeyAllMonitors, b.hotkeyAllMonitors);
+    QCOMPARE(a.showMagnifier, b.showMagnifier);
+    QCOMPARE(a.saveFolder, b.saveFolder);
+    QCOMPARE(a.filenamePattern, b.filenamePattern);
+    QCOMPARE(a.defaultFormat, b.defaultFormat);
+    QCOMPARE(a.jpgQuality, b.jpgQuality);
+    QCOMPARE(a.strokeColor, b.strokeColor);
+    QCOMPARE(a.fillColor, b.fillColor);
+    QCOMPARE(a.lineWidth, b.lineWidth);
+    QCOMPARE(a.fontFamily, b.fontFamily);
+    QCOMPARE(a.fontSize, b.fontSize);
+    QCOMPARE(a.redactionStyle, b.redactionStyle);
+    QCOMPARE(a.detectionMode, b.detectionMode);
+    QCOMPARE(a.ollamaHost, b.ollamaHost);
+    QCOMPARE(a.ollamaModel, b.ollamaModel);
+    QCOMPARE(a.think, b.think);
+    QCOMPARE(a.timeoutSec, b.timeoutSec);
+    QCOMPARE(a.maxSide, b.maxSide);
+    QCOMPARE(a.enabledCategories, b.enabledCategories);
+    QCOMPARE(a.padding, b.padding);
+    QCOMPARE(a.pixelSize, b.pixelSize);
+    QCOMPARE(a.boxColor, b.boxColor);
+    QCOMPARE(a.customRules.size(), b.customRules.size());
+    for (int k = 0; k < a.customRules.size(); ++k) {
+        QCOMPARE(a.customRules[k].pattern, b.customRules[k].pattern);
+        QCOMPARE(a.customRules[k].category, b.customRules[k].category);
+        QCOMPARE(a.customRules[k].group, b.customRules[k].group);
+    }
+}
+
+}  // namespace
+
+class TestSettings : public QObject {
+    Q_OBJECT
+private slots:
+    void roundTripKeepsEveryField() {
+        const AppSettings in = nonDefaultSettings();
+        SettingsDialog dialog(in, nullptr, false);
+        compareAll(dialog.values(), in);
+        QVERIFY(dialog.validationError().isEmpty());
+        dialog.accept();
+        QCOMPARE(dialog.result(), int(QDialog::Accepted));
+    }
+
+    void roundTripKeepsDefaults() {
+        const AppSettings in = AppSettings::defaults();
+        SettingsDialog dialog(in, nullptr, false);
+        compareAll(dialog.values(), in);
+        QVERIFY2(dialog.validationError().isEmpty(), qPrintable(dialog.validationError()));
+    }
+
+    void invalidRegexRejectedOnOk() {
+        AppSettings in = nonDefaultSettings();
+        in.customRules.append(CustomRule{QStringLiteral("(unclosed"), QStringLiteral("other"), 0});
+        SettingsDialog dialog(in, nullptr, false);
+        QVERIFY(dialog.validationError().contains(QStringLiteral("(unclosed")));
+        dialog.accept();
+        QCOMPARE(dialog.result(), int(QDialog::Rejected));
+        auto* error = dialog.findChild<QLabel*>(QStringLiteral("errorLabel"));
+        QVERIFY(error);
+        QVERIFY(!error->isHidden());
+    }
+
+    void missingGroupRejected() {
+        QVERIFY(!customRuleError(CustomRule{QStringLiteral("a(b)"), QStringLiteral("other"), 2}).isEmpty());
+        QVERIFY(customRuleError(CustomRule{QStringLiteral("a(b)"), QStringLiteral("other"), 1}).isEmpty());
+        QVERIFY(customRuleError(CustomRule{QStringLiteral("\\p{L}+"), QStringLiteral("other"), 0}).isEmpty());
+    }
+
+    void duplicateHotkeysRejected() {
+        AppSettings in = nonDefaultSettings();
+        in.hotkeyFullScreen = in.hotkeyRegion;
+        SettingsDialog dialog(in, nullptr, false);
+        QVERIFY(dialog.validationError().contains(QStringLiteral("Hotkeys")));
+        dialog.accept();
+        QCOMPARE(dialog.result(), int(QDialog::Rejected));
+    }
+
+    void ruleTestHighlightsMatches() {
+        SettingsDialog dialog(nonDefaultSettings(), nullptr, false);
+        auto* input = dialog.findChild<QLineEdit*>(QStringLiteral("ruleTestInput"));
+        auto* result = dialog.findChild<QLabel*>(QStringLiteral("ruleTestResult"));
+        QVERIFY(input && result);
+        input->setText(QStringLiteral("see TICKET-42 now"));
+        // Group 1 only: the digits are highlighted, not "TICKET-".
+        QVERIFY(result->text().contains(QStringLiteral(">42</span>")));
+        QVERIFY(result->text().contains(QStringLiteral("1 match(es)")));
+    }
+
+    void filenamePreviewExpandsTokens() {
+        const QDateTime t(QDate(2026, 3, 4), QTime(5, 6, 7));
+        QCOMPARE(previewFileName(QStringLiteral("{yyyy}-{MM}-{dd}_{HH}-{mm}-{ss}"), QStringLiteral("png"), t),
+                 QStringLiteral("2026-03-04_05-06-07.png"));
+        QCOMPARE(previewFileName(QStringLiteral("a:b_{yyyy}"), QStringLiteral("jpg"), t), QStringLiteral("a_b_2026.jpg"));
+
+        SettingsDialog dialog(AppSettings::defaults(), nullptr, false);
+        auto* pattern = dialog.findChild<QLineEdit*>(QStringLiteral("filenamePattern"));
+        auto* preview = dialog.findChild<QLabel*>(QStringLiteral("filenamePreview"));
+        QVERIFY(pattern && preview);
+        pattern->setText(QStringLiteral("shot_{yyyy}"));
+        const QString year = QString::number(QDate::currentDate().year());
+        QVERIFY2(preview->text().startsWith(QStringLiteral("shot_") + year), qPrintable(preview->text()));
+        QVERIFY(preview->text().endsWith(QStringLiteral(".png")));
+        QVERIFY(!preview->text().contains(QLatin1Char('{')));
+    }
+
+    void hotkeyEditRecordsPrintScreen() {
+        HotkeyEdit edit;
+        // Windows delivers PrintScreen as a key release only.
+        QTest::keyRelease(&edit, Qt::Key_Print, Qt::ControlModifier);
+        QCOMPARE(edit.sequence(), QStringLiteral("Ctrl+Print"));
+        QTest::keyClick(&edit, Qt::Key_Backspace);
+        QCOMPARE(edit.sequence(), QString());
+        QTest::keyClick(&edit, Qt::Key_F9, Qt::ShiftModifier);
+        QCOMPARE(edit.sequence(), QStringLiteral("Shift+F9"));
+        edit.setSequence(QStringLiteral("Print"));
+        QCOMPARE(edit.text(), QStringLiteral("Print"));
+    }
+};
+
+QTEST_MAIN(TestSettings)
+#include "test_settings.moc"

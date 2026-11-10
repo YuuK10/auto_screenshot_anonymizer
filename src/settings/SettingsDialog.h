@@ -1,0 +1,110 @@
+#pragma once
+// Settings dialog (tabs: General, Hotkeys, Output, Editor, Detection). Implements the dialog
+// behind SettingsApi.h. It edits a copy of AppSettings; values() returns the edited copy.
+
+#include "AppSettings.h"
+
+#include <QColor>
+#include <QDateTime>
+#include <QDialog>
+
+class QCheckBox;
+class QComboBox;
+class QLabel;
+class QLineEdit;
+class QListWidget;
+class QPushButton;
+class QSpinBox;
+class QTabWidget;
+class QTableWidget;
+
+namespace aa::settings {
+
+class HotkeyEdit;
+
+// File name shown by the Output tab preview: pattern expanded at `time` + "." + format.
+QString previewFileName(const QString& pattern, const QString& format, const QDateTime& time);
+
+// Checks a custom rule. Returns an empty string when valid, otherwise a short error message
+// (invalid pattern, or `group` larger than the number of capture groups).
+QString customRuleError(const CustomRule& rule);
+
+class SettingsDialog : public QDialog {
+    Q_OBJECT
+public:
+    // `fetchModels`: start a background GET /api/tags to fill the model list (off in tests).
+    explicit SettingsDialog(const AppSettings& settings, QWidget* parent = nullptr, bool fetchModels = true);
+
+    // The settings as currently shown (the input settings with every edited field replaced).
+    AppSettings values() const;
+    // Empty when the shown values can be accepted, otherwise the first problem found.
+    QString validationError() const;
+
+public slots:
+    // Validates first: on error, shows it, selects the tab and stays open.
+    void accept() override;
+    void refreshModels();
+
+private:
+    QWidget* buildGeneralTab();
+    QWidget* buildHotkeysTab();
+    QWidget* buildOutputTab();
+    QWidget* buildEditorTab();
+    QWidget* buildDetectionTab();
+    QPushButton* makeColorButton(const QColor& color);
+    void setButtonColor(QPushButton* button, const QColor& color);
+    void addRuleRow(const CustomRule& rule);
+    CustomRule ruleAt(int row) const;
+    QVector<CustomRule> rules() const;
+    void updatePreview();
+    void updateRuleTest();
+    void updateModeWidgets();
+    void setModels(const QStringList& models, const QString& error);
+
+    AppSettings base_;
+    int modelRequest_ = 0;
+
+    QTabWidget* tabs_ = nullptr;
+    QLabel* errorLabel_ = nullptr;
+
+    // General
+    QCheckBox* startWithWindows_ = nullptr;
+    QCheckBox* closeAfterOutput_ = nullptr;
+    QCheckBox* autoAnalyze_ = nullptr;
+    QCheckBox* showMagnifier_ = nullptr;
+    // Hotkeys
+    HotkeyEdit* hotkeyRegion_ = nullptr;
+    HotkeyEdit* hotkeyFullScreen_ = nullptr;
+    HotkeyEdit* hotkeyAllMonitors_ = nullptr;
+    // Output
+    QLineEdit* saveFolder_ = nullptr;
+    QLineEdit* filenamePattern_ = nullptr;
+    QLabel* filenamePreview_ = nullptr;
+    QComboBox* format_ = nullptr;
+    QSpinBox* jpgQuality_ = nullptr;
+    // Editor
+    QPushButton* strokeColor_ = nullptr;
+    QPushButton* fillColor_ = nullptr;
+    QSpinBox* lineWidth_ = nullptr;
+    QComboBox* fontFamily_ = nullptr;
+    QSpinBox* fontSize_ = nullptr;
+    QComboBox* redactionStyle_ = nullptr;
+    // Detection
+    QComboBox* mode_ = nullptr;
+    QLineEdit* host_ = nullptr;
+    QComboBox* model_ = nullptr;
+    QPushButton* refreshModels_ = nullptr;
+    QLabel* modelStatus_ = nullptr;
+    QCheckBox* think_ = nullptr;
+    QSpinBox* timeout_ = nullptr;
+    QSpinBox* maxSide_ = nullptr;
+    QListWidget* categories_ = nullptr;
+    QSpinBox* padding_ = nullptr;
+    QSpinBox* pixelSize_ = nullptr;
+    QPushButton* boxColor_ = nullptr;
+    QTableWidget* rules_ = nullptr;
+    QLineEdit* ruleTestInput_ = nullptr;
+    QLabel* ruleTestResult_ = nullptr;
+};
+
+}  // namespace aa::settings
