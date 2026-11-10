@@ -41,7 +41,7 @@ QString httpError(const QString& model, int status, const QByteArray& body) {
     QString msg = QString::fromUtf8(body.left(500)).trimmed();
     const QJsonObject o = QJsonDocument::fromJson(body).object();
     if (o.contains(QStringLiteral("error"))) msg = o.value(QStringLiteral("error")).toString();
-    if (status == 404 && msg.contains(QLatin1String("not found")))
+    if (status == 404 || msg.contains(QLatin1String("not found"), Qt::CaseInsensitive))
         return QStringLiteral("The model \"%1\" is not installed in Ollama. Install it with: ollama pull %1").arg(model);
     return QStringLiteral("Ollama error %1: %2").arg(status).arg(msg);
 }
@@ -109,6 +109,15 @@ OllamaResult ollamaChat(const OllamaRequest& r, const CancelToken& cancel,
         }
     });
     QObject::connect(reply, &QNetworkReply::finished, &loop, &QEventLoop::quit);
+    // Total deadline (the transfer timeout above only covers inactivity).
+    bool timedOut = false;
+    QTimer deadline;
+    deadline.setSingleShot(true);
+    QObject::connect(&deadline, &QTimer::timeout, &loop, [&] {
+        timedOut = true;
+        reply->abort();
+    });
+    deadline.start(std::max(1, r.timeoutSec) * 1000);
     QTimer poll;
     QObject::connect(&poll, &QTimer::timeout, &loop, [&] {
         if (cancel.isCancelled()) {
@@ -119,10 +128,13 @@ OllamaResult ollamaChat(const OllamaRequest& r, const CancelToken& cancel,
     poll.start(100);
     loop.exec();
     poll.stop();
+    deadline.stop();
 
     status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
     if (res.cancelled) {
         res.error.clear();
+    } else if (timedOut) {
+        res.error = QStringLiteral("Ollama at %1 did not finish within %2 s (timeout).").arg(r.host).arg(r.timeoutSec);
     } else if (status != 0 && status != 200) {
         errorBody += reply->readAll();
         res.error = httpError(r.model, status, errorBody);
@@ -140,7 +152,7 @@ OllamaResult ollamaChat(const OllamaRequest& r, const CancelToken& cancel,
 
 QByteArray imagePngBase64(const QImage& image, int maxSide) {
     QImage im = image.convertToFormat(QImage::Format_RGB888);
-    if (std::max(im.width(), im.height()) > maxSide)
+    if (maxSide > 0 && std::max(im.width(), im.height()) > maxSide)
         im = im.scaled(maxSide, maxSide, Qt::KeepAspectRatio, Qt::SmoothTransformation);
     QByteArray png;
     QBuffer buf(&png);
@@ -176,6 +188,7 @@ QStringList ollamaModelsImpl(const QString& host, QString* error) {
 
 namespace aa {
 
+// Blocking (local event loop, up to 10 s): call it from a worker thread, never the GUI thread.
 QStringList ollamaModels(const QString& host, QString* error) { return detail::ollamaModelsImpl(host, error); }
 
 }  // namespace aa

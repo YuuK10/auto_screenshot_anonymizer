@@ -16,6 +16,7 @@
 
 #include <algorithm>
 #include <array>
+#include <functional>
 #include <cmath>
 #include <mutex>
 #include <numeric>
@@ -27,6 +28,11 @@ namespace {
 
 // ------------------------------------------------------------------ configuration
 constexpr int kBorder = 24;  // python ocr.BORDER
+// Larger images are rejected before any copy (RapidOCR downscales above 2000 px anyway).
+constexpr qint64 kMaxPixels = 40'000'000;
+
+// Thrown at the checkpoints between OCR stages and batches when the CancelToken is set.
+struct OcrCancelled {};
 
 // Global
 constexpr float kTextScore = 0.5f;
@@ -438,9 +444,10 @@ void resizeNorm(const cv::Mat& img, int height, int resizedW, int padW, float* d
 }
 
 // TextClassifier.__call__: rotates the crops classified as "180" with score > cls_thresh.
-void classify(Ort::Session& session, std::vector<cv::Mat>& imgs) {
+void classify(Ort::Session& session, std::vector<cv::Mat>& imgs, const std::function<void()>& checkpoint) {
     const std::vector<size_t> idx = argsortByRatio(imgs);
     for (size_t beg = 0; beg < imgs.size(); beg += kClsBatch) {
+        checkpoint();
         const size_t end = std::min(imgs.size(), beg + kClsBatch);
         const size_t n = end - beg;
         std::vector<float> input(n * 3 * kClsH * kClsW);
@@ -529,10 +536,11 @@ double round5(double v) { return std::nearbyint(v * 1e5) / 1e5; }
 
 // TextRecognizer.__call__ + CTCLabelDecode (return_word_box=True)
 std::vector<RecResult> recognize(Ort::Session& session, const std::vector<std::u32string>& charset,
-                                 const std::vector<cv::Mat>& imgs) {
+                                 const std::vector<cv::Mat>& imgs, const std::function<void()>& checkpoint) {
     std::vector<RecResult> results(imgs.size());
     const std::vector<size_t> idx = argsortByRatio(imgs);
     for (size_t beg = 0; beg < imgs.size(); beg += kRecBatch) {
+        checkpoint();
         const size_t end = std::min(imgs.size(), beg + kRecBatch);
         const size_t n = end - beg;
         double maxWhRatio = double(kRecW) / kRecH;
@@ -823,15 +831,37 @@ public:
         return loadLocked(error);
     }
 
-    bool run(const QImage& image, QVector<OcrLine>* lines, QString* error) {
+    bool run(const QImage& image, QVector<OcrLine>* lines, QString* error, const CancelToken* cancel, bool* cancelled) {
+        if (cancelled) *cancelled = false;
+        const qint64 pixels = qint64(image.width()) * image.height();
+        if (pixels > kMaxPixels) {
+            if (error)
+                *error = QStringLiteral("The image is too large for OCR (%1 megapixels, limit %2).")
+                             .arg(pixels / 1000000)
+                             .arg(kMaxPixels / 1000000);
+            return false;
+        }
         std::lock_guard<std::mutex> lock(mutex_);
         if (!loadLocked(error)) return false;
+        const auto checkpoint = [cancel]() {
+            if (cancel && cancel->isCancelled()) throw OcrCancelled();
+        };
         try {
-            *lines = runLocked(image);
+            *lines = runLocked(image, checkpoint);
+        } catch (const OcrCancelled&) {
+            lines->clear();
+            if (cancelled) *cancelled = true;
+            return false;
         } catch (const Ort::Exception& e) {
             if (error) *error = QStringLiteral("OCR failed: %1").arg(QString::fromUtf8(e.what()));
             return false;
         } catch (const cv::Exception& e) {
+            if (error) *error = QStringLiteral("OCR failed: %1").arg(QString::fromUtf8(e.what()));
+            return false;
+        } catch (const std::bad_alloc&) {
+            if (error) *error = QStringLiteral("OCR failed: not enough memory.");
+            return false;
+        } catch (const std::exception& e) {
             if (error) *error = QStringLiteral("OCR failed: %1").arg(QString::fromUtf8(e.what()));
             return false;
         }
@@ -881,7 +911,7 @@ private:
         return true;
     }
 
-    QVector<OcrLine> runLocked(const QImage& image) {
+    QVector<OcrLine> runLocked(const QImage& image, const std::function<void()>& checkpoint) {
         // python ocr.run_ocr: RGB copy with a 24 px border of the (0, 0) pixel color. The
         // RGB array goes to RapidOCR as an ndarray, so it is used as-is (no BGR conversion).
         const QImage rgb = image.convertToFormat(QImage::Format_RGB888);
@@ -925,15 +955,18 @@ private:
             }
         }
 
+        checkpoint();
         std::vector<Quad> boxes = detectText(*det_, img);
+        checkpoint();
         if (boxes.empty()) return {};
 
         std::vector<cv::Mat> crops;
         for (const Quad& b : boxes) crops.push_back(rotateCrop(img, b));
         std::vector<cv::Mat> clsImgs;
         for (const cv::Mat& c : crops) clsImgs.push_back(c.clone());
-        classify(*cls_, clsImgs);
-        const std::vector<RecResult> rec = recognize(*rec_, charset_, clsImgs);
+        classify(*cls_, clsImgs, checkpoint);
+        const std::vector<RecResult> rec = recognize(*rec_, charset_, clsImgs, checkpoint);
+        checkpoint();
 
         // map_boxes_to_original (float32), map_img_to_original
         for (Quad& q : boxes) {
@@ -1041,6 +1074,8 @@ Engine& engine() {
 
 bool warmUpOcr(QString* error) { return engine().load(error); }
 
-bool runOcr(const QImage& image, QVector<OcrLine>* lines, QString* error) { return engine().run(image, lines, error); }
+bool runOcr(const QImage& image, QVector<OcrLine>* lines, QString* error, const CancelToken* cancel, bool* cancelled) {
+    return engine().run(image, lines, error, cancel, cancelled);
+}
 
 }  // namespace aa::detail

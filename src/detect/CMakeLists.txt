@@ -9,11 +9,11 @@ FetchContent_Declare(onnxruntime_bin
     URL https://github.com/microsoft/onnxruntime/releases/download/v${AA_ORT_VERSION}/onnxruntime-win-x64-${AA_ORT_VERSION}.zip
     URL_HASH SHA256=5869e26bb25314375f2d5ef1877e3ea06b1543d6c710e6e4a1ec2f7177ab4b2c
     DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+    # The zip has no CMake project: point SOURCE_SUBDIR to a folder that does not exist so
+    # FetchContent_MakeAvailable only downloads and extracts it.
+    SOURCE_SUBDIR no-cmake-project
 )
-FetchContent_GetProperties(onnxruntime_bin)
-if(NOT onnxruntime_bin_POPULATED)
-    FetchContent_Populate(onnxruntime_bin)
-endif()
+FetchContent_MakeAvailable(onnxruntime_bin)
 set(AA_ORT_DIR ${onnxruntime_bin_SOURCE_DIR})
 if(NOT EXISTS ${AA_ORT_DIR}/lib/onnxruntime.dll)
     message(FATAL_ERROR "onnxruntime.dll not found in ${AA_ORT_DIR}/lib")
@@ -32,7 +32,13 @@ set(AA_EMBED_DIR ${CMAKE_CURRENT_BINARY_DIR}/embedded)
 set(AA_EMBED_FILES)
 foreach(model ${AA_OCR_MODELS})
     if(NOT EXISTS "${AA_RAPIDOCR_MODELS_DIR}/${model}")
-        message(FATAL_ERROR "OCR model ${model} not found in AA_RAPIDOCR_MODELS_DIR=${AA_RAPIDOCR_MODELS_DIR}")
+        message(FATAL_ERROR
+            "OCR model ${model} not found in AA_RAPIDOCR_MODELS_DIR=${AA_RAPIDOCR_MODELS_DIR}
+"
+            "Install the Python package (py -3.13 -m pip install rapidocr) or point the cache variable "
+            "to a folder holding the three .onnx files, then reconfigure, for example:
+"
+            "  cmake --preset default -DAA_RAPIDOCR_MODELS_DIR=C:/path/to/rapidocr/models")
     endif()
     configure_file("${AA_RAPIDOCR_MODELS_DIR}/${model}" "${AA_EMBED_DIR}/models/${model}" COPYONLY)
     list(APPEND AA_EMBED_FILES "${AA_EMBED_DIR}/models/${model}")

@@ -15,8 +15,9 @@ namespace aa::detail {
 // Loads onnxruntime.dll once (thread-safe). Returns false and sets *error on failure.
 bool ensureOrtLoaded(QString* error);
 
-// Process-wide ORT environment (valid after ensureOrtLoaded() succeeded).
-Ort::Env& ortEnv();
+// Process-wide ORT environment. Calls ensureOrtLoaded(); nullptr when ONNX Runtime cannot be
+// loaded.
+Ort::Env* ortEnv();
 
 // Reads an embedded resource (":/aa/models/<name>"). Empty on failure.
 QByteArray embeddedModel(const QString& fileName);

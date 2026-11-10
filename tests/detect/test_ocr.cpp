@@ -46,6 +46,25 @@ private slots:
         qInfo("OCR warm-up: %lld ms", t.elapsed());
     }
 
+    void cancelAndLimits() {
+        const QImage img = loadSample(QStringLiteral("terminal.png"));
+        QVERIFY(!img.isNull());
+        CancelToken cancel;
+        cancel.cancel();
+        QVector<OcrLine> lines;
+        QString err;
+        bool cancelled = false;
+        QVERIFY(!runOcr(img, &lines, &err, &cancel, &cancelled));
+        QVERIFY(cancelled);
+        QVERIFY(err.isEmpty());
+        const Detection d = detect(img, DetectOptions{}, cancel);
+        QVERIFY(d.cancelled);
+        // > 40 megapixels: rejected before any copy (header-only check, no pixel data needed)
+        const QImage huge(8000, 6000, QImage::Format_Grayscale8);
+        QVERIFY(!runOcr(huge, &lines, &err));
+        QVERIFY2(err.contains(QLatin1String("too large")), qPrintable(err));
+    }
+
     void golden_data() {
         QTest::addColumn<QString>("file");
         const QStringList files = QDir(QStringLiteral(AA_GOLDEN_DIR)).entryList({QStringLiteral("ocr_*.json")}, QDir::Files, QDir::Name);

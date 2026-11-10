@@ -42,8 +42,10 @@ Detection detect(const QImage& image, const DetectOptions& options, const Cancel
         }
         report(DetectStage::Ocr, QStringLiteral("Running OCR..."));
         QString err;
-        if (!runOcr(image, &d.lines, &err)) {
-            d.error = err;
+        bool ocrCancelled = false;
+        if (!runOcr(image, &d.lines, &err, &cancel, &ocrCancelled)) {
+            if (ocrCancelled) d.cancelled = true;
+            else d.error = err;
             return finish();
         }
         report(DetectStage::Ocr, QStringLiteral("%1 text lines found.").arg(d.lines.size()));

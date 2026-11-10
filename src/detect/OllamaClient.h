@@ -31,13 +31,18 @@ struct OllamaResult {
 // Request body sent to POST /api/chat (same payload as python, with "stream": true).
 QByteArray ollamaChatBody(const OllamaRequest& request);
 
-// Blocking call: runs a local event loop on the calling thread. `onProgress` receives the
+// Blocking call: runs a local event loop on the calling thread (never call it on the GUI thread).
+// r.timeoutSec is both the inactivity timeout and the total deadline of the request. `onProgress` receives the
 // number of thinking and answer characters received so far.
 OllamaResult ollamaChat(const OllamaRequest& request, const CancelToken& cancel,
                         const std::function<void(int thinkingChars, int contentChars)>& onProgress = {});
 
 // PNG base64 of the image converted to RGB, downscaled so its longest side is <= maxSide
-// (python detect._image_b64).
+// (python detect._image_b64). maxSide <= 0 sends the image unscaled.
 QByteArray imagePngBase64(const QImage& image, int maxSide);
+
+// Implementation of aa::ollamaModels() (GET /api/tags). BLOCKING: it runs a local event loop for
+// up to 10 s, so call it from a worker thread, never from the GUI thread.
+QStringList ollamaModelsImpl(const QString& host, QString* error);
 
 }  // namespace aa::detail
