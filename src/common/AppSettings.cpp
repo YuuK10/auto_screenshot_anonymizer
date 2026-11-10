@@ -154,6 +154,8 @@ void AppSettings::save() const {
     q.setValue(QStringLiteral("detection/pixelSize"), pixelSize);
     q.setValue(QStringLiteral("detection/boxColor"), boxColor.name(QColor::HexArgb));
 
+    // Drop the old entries first: a shorter array would otherwise leave stale rows in the file.
+    q.remove(QStringLiteral("customRules"));
     q.beginWriteArray(QStringLiteral("customRules"), int(customRules.size()));
     for (int k = 0; k < customRules.size(); ++k) {
         q.setArrayIndex(k);

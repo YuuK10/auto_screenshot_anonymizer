@@ -44,6 +44,27 @@ private slots:
             QStringLiteral("AutoAnonymizer/settings.ini"));
         QCOMPARE(aa::AppSettings::filePath(), expected);
     }
+    void settingsSaveDropsRemovedCustomRules() {
+        // A shorter rule list must not leave stale rows in the INI file.
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QByteArray oldAppData = qgetenv("APPDATA");
+        qputenv("APPDATA", QDir::toNativeSeparators(dir.path()).toLocal8Bit());
+        aa::AppSettings s = aa::AppSettings::defaults();
+        s.customRules = {{QStringLiteral("a\\d+"), QStringLiteral("other"), 0},
+                         {QStringLiteral("b\\d+"), QStringLiteral("other"), 0}};
+        s.save();
+        s.customRules.clear();
+        s.save();
+        QFile f(aa::AppSettings::filePath());
+        const bool opened = f.open(QIODevice::ReadOnly);
+        const QByteArray ini = opened ? f.readAll() : QByteArray();
+        const aa::AppSettings loaded = aa::AppSettings::load();
+        qputenv("APPDATA", oldAppData);
+        QVERIFY(opened);
+        QVERIFY2(!ini.contains("pattern"), ini.constData());
+        QVERIFY(loaded.customRules.isEmpty());
+    }
     void detectOptionsFromSettings() {
         aa::AppSettings s = aa::AppSettings::defaults();
         s.detectionMode = aa::DetectionMode::OcrRulesOnly;
