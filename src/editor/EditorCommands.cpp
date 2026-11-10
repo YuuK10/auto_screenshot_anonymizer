@@ -34,21 +34,37 @@ AddItemsCommand::AddItemsCommand(EditorScene* scene, const QList<QGraphicsItem*>
                                  const QString& text)
     : QUndoCommand(text), scene_(scene), items_(items) {}
 
-AddItemsCommand::~AddItemsCommand() { deleteDetached(items_); }
+AddItemsCommand::~AddItemsCommand() {
+    if (!done_) deleteDetached(items_);
+}
 
-void AddItemsCommand::redo() { addAll(scene_, items_); }
+void AddItemsCommand::redo() {
+    addAll(scene_, items_);
+    done_ = true;
+}
 
-void AddItemsCommand::undo() { removeAll(scene_, items_); }
+void AddItemsCommand::undo() {
+    removeAll(scene_, items_);
+    done_ = false;
+}
 
 RemoveItemsCommand::RemoveItemsCommand(EditorScene* scene, const QList<QGraphicsItem*>& items,
                                        const QString& text)
     : QUndoCommand(text), scene_(scene), items_(items) {}
 
-RemoveItemsCommand::~RemoveItemsCommand() { deleteDetached(items_); }
+RemoveItemsCommand::~RemoveItemsCommand() {
+    if (done_) deleteDetached(items_);
+}
 
-void RemoveItemsCommand::redo() { removeAll(scene_, items_); }
+void RemoveItemsCommand::redo() {
+    removeAll(scene_, items_);
+    done_ = true;
+}
 
-void RemoveItemsCommand::undo() { addAll(scene_, items_); }
+void RemoveItemsCommand::undo() {
+    addAll(scene_, items_);
+    done_ = false;
+}
 
 SetStatesCommand::SetStatesCommand(const QVector<StateChange>& changes, const QString& text)
     : QUndoCommand(text), changes_(changes) {}

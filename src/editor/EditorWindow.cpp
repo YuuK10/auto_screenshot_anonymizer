@@ -148,6 +148,7 @@ EditorWindow::~EditorWindow() {
     undo_->clear();
     delete view_;
     view_ = nullptr;
+    QObject::disconnect(scene_, nullptr, this, nullptr);
     delete scene_;
     scene_ = nullptr;
     --g_openCount;

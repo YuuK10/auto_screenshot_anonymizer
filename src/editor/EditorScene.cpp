@@ -7,11 +7,14 @@
 #include <QPainter>
 #include <QPen>
 
+#include <algorithm>
 #include <limits>
 
 namespace aa::editor {
 
 EditorScene::EditorScene(const QImage& base, QObject* parent) : QGraphicsScene(parent) {
+    // Few items, and their bounding rect depends on the zoom (handle size): no BSP index.
+    setItemIndexMethod(QGraphicsScene::NoIndex);
     pixmapItem_ = addPixmap(QPixmap());
     pixmapItem_->setZValue(-std::numeric_limits<qreal>::max());
     pixmapItem_->setTransformationMode(Qt::FastTransformation);
@@ -55,6 +58,10 @@ QList<QGraphicsItem*> EditorScene::annotationItems() const {
     for (QGraphicsItem* item : all) {
         if (!item->parentItem() && asAnnot(item)) out << item;
     }
+    // The cached stacking order of items() can be stale right after z changes: sort by z
+    // (stable, so equal z values keep the insertion order).
+    std::stable_sort(out.begin(), out.end(),
+                     [](QGraphicsItem* a, QGraphicsItem* b) { return a->zValue() < b->zValue(); });
     return out;
 }
 

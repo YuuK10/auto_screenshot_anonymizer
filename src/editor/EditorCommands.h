@@ -1,6 +1,7 @@
 #pragma once
-// Undo commands of the editor. Items removed from the scene are owned by the command that
-// removed them and deleted with it; the window clears its undo stack before its scene dies.
+// Undo commands of the editor. An item outside the scene is owned by exactly one command:
+// the AddItemsCommand while it is undone, or the RemoveItemsCommand while it is done. That
+// command deletes it. The window clears its undo stack before its scene dies.
 
 #include "EditorTypes.h"
 
@@ -33,6 +34,7 @@ public:
 private:
     EditorScene* scene_;
     QList<QGraphicsItem*> items_;
+    bool done_ = false;
 };
 
 class RemoveItemsCommand : public QUndoCommand {
@@ -45,6 +47,7 @@ public:
 private:
     EditorScene* scene_;
     QList<QGraphicsItem*> items_;
+    bool done_ = false;
 };
 
 // Move, resize, property change, z-order: restores full item states.

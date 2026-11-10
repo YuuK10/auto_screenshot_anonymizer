@@ -285,7 +285,7 @@ void TestEditor::uniquePath() {
     QVERIFY(writeImage(testImage(), p0, 90));
     const QString p1 = uniqueFilePath(dir.path(), QStringLiteral("a"), QStringLiteral("png"));
     QCOMPARE(QFileInfo(p1).fileName(), QStringLiteral("a_1.png"));
-    QFile(p1).open(QIODevice::WriteOnly);
+    QVERIFY(QFile(p1).open(QIODevice::WriteOnly));
     QCOMPARE(QFileInfo(uniqueFilePath(dir.path(), QStringLiteral("a"), QStringLiteral("png"))).fileName(),
              QStringLiteral("a_2.png"));
     QCOMPARE(QImage(p0).convertToFormat(QImage::Format_ARGB32), testImage());
