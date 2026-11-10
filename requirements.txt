@@ -1,0 +1,6 @@
+pillow>=10.0
+requests>=2.31
+numpy>=1.26
+rapidocr>=3.0
+onnxruntime>=1.17
+pywin32>=306; sys_platform == "win32"
