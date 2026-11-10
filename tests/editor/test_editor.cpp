@@ -1,0 +1,335 @@
+// Editor module tests: undo/redo, image operations, analysis hook, export, file names.
+#include "DetectApi.h"
+#include "EditorCommands.h"
+#include "EditorItems.h"
+#include "EditorOutput.h"
+#include "EditorScene.h"
+#include "EditorWindow.h"
+
+#include <QFile>
+#include <QFileInfo>
+#include <QGraphicsItem>
+#include <QMimeData>
+#include <QPainter>
+#include <QTemporaryDir>
+#include <QTest>
+#include <QUndoStack>
+
+using namespace aa;
+using namespace aa::editor;
+
+namespace {
+
+// Deterministic, non-uniform test image (pixelation visibly changes it).
+QImage testImage(int w = 200, int h = 120) {
+    QImage img(w, h, QImage::Format_ARGB32);
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x)
+            img.setPixel(x, y, qRgb((x * 7) % 256, (y * 13) % 256, ((x + y) * 5) % 256));
+    return img;
+}
+
+ItemState frameState(const QRectF& rect) {
+    ItemState s;
+    s.kind = ItemKind::Frame;
+    s.rect = rect;
+    s.props.stroke = Qt::red;
+    s.props.width = 3;
+    return s;
+}
+
+RedactionSpec spec(const QRect& rect, RedactionStyle style, const QString& source) {
+    RedactionSpec r;
+    r.rect = rect;
+    r.style = style;
+    r.pixelSize = 8;
+    r.color = Qt::black;
+    r.category = QStringLiteral("email");
+    r.text = QStringLiteral("john@example.com");
+    r.source = source;
+    r.reason = QStringLiteral("test");
+    return r;
+}
+
+std::unique_ptr<EditorWindow> makeWindow(const QImage& img = testImage()) {
+    return std::make_unique<EditorWindow>(img, EditorOptions{}, AppSettings::defaults());
+}
+
+QRectF sceneRectOf(QGraphicsItem* item) {
+    const ItemState s = asAnnot(item)->state();
+    return s.rect.translated(s.pos);
+}
+
+}  // namespace
+
+class TestEditor : public QObject {
+    Q_OBJECT
+
+private slots:
+    void undoRedoAddMoveDelete();
+    void cropTranslatesItemsAndBumpsGeneration();
+    void scaleImage();
+    void expandCanvas();
+    void addRedactionsIsOneUndoStep();
+    void exportExcludesEditorDecorations();
+    void exportPixelatesFromBaseImage();
+    void zOrder();
+    void copyPasteItems();
+    void filenamePattern();
+    void uniquePath();
+    void clipboardMimeData();
+    void maskedTooltipText();
+    void openCountAndClosing();
+};
+
+void TestEditor::undoRedoAddMoveDelete() {
+    auto w = makeWindow();
+    QUndoStack* undo = w->undoStack();
+
+    QGraphicsItem* item = w->addItem(frameState(QRectF(10, 10, 40, 30)));
+    QCOMPARE(w->annotationItems().size(), 1);
+    undo->undo();
+    QCOMPARE(w->annotationItems().size(), 0);
+    undo->redo();
+    QCOMPARE(w->annotationItems().size(), 1);
+
+    // Move (as the view does it: state before/after).
+    const ItemState before = asAnnot(item)->state();
+    ItemState after = before;
+    after.pos = QPointF(25, 5);
+    w->push(new SetStatesCommand({{item, before, after}}, QStringLiteral("Move")));
+    QCOMPARE(item->pos(), QPointF(25, 5));
+    undo->undo();
+    QCOMPARE(item->pos(), QPointF(0, 0));
+    undo->redo();
+    QCOMPARE(item->pos(), QPointF(25, 5));
+
+    // Delete.
+    item->setSelected(true);
+    w->deleteSelected();
+    QCOMPARE(w->annotationItems().size(), 0);
+    undo->undo();
+    QCOMPARE(w->annotationItems().size(), 1);
+    QCOMPARE(item->pos(), QPointF(25, 5));
+    undo->redo();
+    QCOMPARE(w->annotationItems().size(), 0);
+}
+
+void TestEditor::cropTranslatesItemsAndBumpsGeneration() {
+    auto w = makeWindow();
+    QGraphicsItem* item = w->addItem(frameState(QRectF(50, 40, 20, 20)));
+    const quint64 g0 = w->baseGeneration();
+
+    QVERIFY(w->cropTo(QRect(30, 20, 100, 60)));
+    QCOMPARE(w->baseImage().size(), QSize(100, 60));
+    QCOMPARE(w->baseImage().pixel(0, 0), testImage().pixel(30, 20));
+    QCOMPARE(sceneRectOf(item), QRectF(20, 20, 20, 20));
+    QVERIFY(w->baseGeneration() > g0);
+
+    const quint64 g1 = w->baseGeneration();
+    w->undoStack()->undo();
+    QCOMPARE(w->baseImage().size(), QSize(200, 120));
+    QCOMPARE(sceneRectOf(item), QRectF(50, 40, 20, 20));
+    QVERIFY(w->baseGeneration() > g1);
+
+    const quint64 g2 = w->baseGeneration();
+    w->undoStack()->redo();
+    QCOMPARE(sceneRectOf(item), QRectF(20, 20, 20, 20));
+    QVERIFY(w->baseGeneration() > g2);
+
+    // Crop tool path: rectangle in the scene + Enter.
+    w->editorScene()->setCropRect(QRectF(10, 10, 50, 30));
+    QVERIFY(w->applyCropTool());
+    QCOMPARE(w->baseImage().size(), QSize(50, 30));
+    QCOMPARE(sceneRectOf(item), QRectF(10, 10, 20, 20));
+}
+
+void TestEditor::scaleImage() {
+    auto w = makeWindow();
+    QGraphicsItem* frame = w->addItem(frameState(QRectF(20, 10, 40, 30)));
+    ItemState line;
+    line.kind = ItemKind::Arrow;
+    line.line = QLineF(10, 10, 50, 30);
+    line.props.width = 5;
+    QGraphicsItem* arrow = w->addItem(line);
+    const quint64 g0 = w->baseGeneration();
+
+    QVERIFY(w->scaleTo(QSize(400, 60)));  // x2 horizontally, x0.5 vertically
+    QCOMPARE(w->baseImage().size(), QSize(400, 60));
+    QCOMPARE(sceneRectOf(frame), QRectF(40, 5, 80, 15));
+    const ItemState a = asAnnot(arrow)->state();
+    QCOMPARE(a.line.translated(a.pos), QLineF(20, 5, 100, 15));
+    QCOMPARE(a.props.width, 5);  // line widths kept
+    QVERIFY(w->baseGeneration() > g0);
+
+    w->undoStack()->undo();
+    QCOMPARE(w->baseImage().size(), QSize(200, 120));
+    QCOMPARE(sceneRectOf(frame), QRectF(20, 10, 40, 30));
+}
+
+void TestEditor::expandCanvas() {
+    auto w = makeWindow();
+    QGraphicsItem* frame = w->addItem(frameState(QRectF(20, 10, 40, 30)));
+    const quint64 g0 = w->baseGeneration();
+
+    QVERIFY(w->expandCanvas(QMargins(5, 7, 11, 13), Qt::green));
+    QCOMPARE(w->baseImage().size(), QSize(200 + 5 + 11, 120 + 7 + 13));
+    QCOMPARE(w->baseImage().pixel(0, 0), QColor(Qt::green).rgba());
+    QCOMPARE(w->baseImage().pixel(5, 7), testImage().pixel(0, 0));
+    QCOMPARE(sceneRectOf(frame), QRectF(25, 17, 40, 30));
+    QVERIFY(w->baseGeneration() > g0);
+
+    w->undoStack()->undo();
+    QCOMPARE(w->baseImage().size(), QSize(200, 120));
+    QCOMPARE(sceneRectOf(frame), QRectF(20, 10, 40, 30));
+}
+
+void TestEditor::addRedactionsIsOneUndoStep() {
+    auto w = makeWindow();
+    const int before = w->undoStack()->count();
+    w->addRedactions({spec(QRect(0, 0, 20, 20), RedactionStyle::Pixelate, QStringLiteral("ai")),
+                      spec(QRect(30, 30, 20, 20), RedactionStyle::SolidBox, QStringLiteral("rules")),
+                      spec(QRect(60, 60, 20, 20), RedactionStyle::Pixelate, QStringLiteral("ai"))},
+                     QStringLiteral("AI redactions"));
+    QCOMPARE(w->undoStack()->count(), before + 1);
+    QCOMPARE(w->undoStack()->undoText(), QStringLiteral("AI redactions"));
+    QCOMPARE(w->annotationItems().size(), 3);
+    w->undoStack()->undo();
+    QCOMPARE(w->annotationItems().size(), 0);
+    w->undoStack()->redo();
+    QCOMPARE(w->annotationItems().size(), 3);
+}
+
+void TestEditor::exportExcludesEditorDecorations() {
+    const QImage img = testImage();
+    auto detected = makeWindow(img);
+    auto manual = makeWindow(img);
+    const QRect r(20, 20, 60, 40);
+    detected->addRedactions({spec(r, RedactionStyle::SolidBox, QStringLiteral("ai"))}, QStringLiteral("x"));
+    manual->addRedactions({spec(r, RedactionStyle::SolidBox, QStringLiteral("manual"))}, QStringLiteral("x"));
+    // Selected items show handles in the editor: they must not be exported either.
+    for (QGraphicsItem* item : detected->annotationItems()) item->setSelected(true);
+    detected->editorScene()->setCropRect(QRectF(0, 0, 50, 50));
+
+    QImage expected = img.copy();
+    {
+        QPainter p(&expected);
+        p.fillRect(r, Qt::black);
+    }
+    const QImage a = detected->renderExport();
+    const QImage b = manual->renderExport();
+    QCOMPARE(a.size(), img.size());
+    QCOMPARE(a, expected.convertToFormat(QImage::Format_ARGB32));
+    QCOMPARE(b, expected.convertToFormat(QImage::Format_ARGB32));
+}
+
+void TestEditor::exportPixelatesFromBaseImage() {
+    const QImage img = testImage();
+    auto w = makeWindow(img);
+    const QRect r(16, 8, 64, 48);
+    // A frame below the redaction must not leak into the pixelated pixels.
+    w->addItem(frameState(QRectF(10, 10, 50, 50)));
+    w->addRedactions({spec(r, RedactionStyle::Pixelate, QStringLiteral("rules"))}, QStringLiteral("x"));
+    for (QGraphicsItem* item : w->annotationItems()) item->setSelected(true);
+
+    QImage region = img.copy(r);
+    aa::pixelateRect(region, region.rect(), 8);
+    const QImage out = w->renderExport();
+    QCOMPARE(out.copy(r), region.convertToFormat(QImage::Format_ARGB32));
+    // Outside the frame and the redaction, the base image is unchanged.
+    QCOMPARE(out.pixel(150, 100), img.pixel(150, 100));
+}
+
+void TestEditor::zOrder() {
+    auto w = makeWindow();
+    QGraphicsItem* a = w->addItem(frameState(QRectF(0, 0, 10, 10)));
+    QGraphicsItem* b = w->addItem(frameState(QRectF(5, 5, 10, 10)));
+    QGraphicsItem* c = w->addItem(frameState(QRectF(8, 8, 10, 10)));
+    QCOMPARE(w->annotationItems(), (QList<QGraphicsItem*>{a, b, c}));
+    a->setSelected(true);
+    w->bringForward();
+    QCOMPARE(w->annotationItems(), (QList<QGraphicsItem*>{b, a, c}));
+    w->undoStack()->undo();
+    QCOMPARE(w->annotationItems(), (QList<QGraphicsItem*>{a, b, c}));
+    a->setSelected(false);
+    c->setSelected(true);
+    w->sendBackward();
+    QCOMPARE(w->annotationItems(), (QList<QGraphicsItem*>{a, c, b}));
+}
+
+void TestEditor::copyPasteItems() {
+    auto w = makeWindow();
+    QGraphicsItem* a = w->addItem(frameState(QRectF(10, 10, 20, 20)));
+    a->setSelected(true);
+    w->copyItems();
+    w->pasteItems();
+    QCOMPARE(w->annotationItems().size(), 2);
+    QCOMPARE(sceneRectOf(w->annotationItems().last()), QRectF(20, 20, 20, 20));
+    w->undoStack()->undo();
+    QCOMPARE(w->annotationItems().size(), 1);
+}
+
+void TestEditor::filenamePattern() {
+    const QDateTime t(QDate(2026, 3, 4), QTime(5, 6, 7));
+    QCOMPARE(expandFilenamePattern(QStringLiteral("{yyyy}-{MM}-{dd}_{HH}-{mm}-{ss}"), t),
+             QStringLiteral("2026-03-04_05-06-07"));
+    QCOMPARE(expandFilenamePattern(QStringLiteral("shot {HH}:{mm}"), t), QStringLiteral("shot 05_06"));
+    QCOMPARE(expandFilenamePattern(QStringLiteral("x{yyyy}{yyyy}"), t), QStringLiteral("x20262026"));
+}
+
+void TestEditor::uniquePath() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString p0 = uniqueFilePath(dir.path(), QStringLiteral("a"), QStringLiteral("png"));
+    QCOMPARE(QFileInfo(p0).fileName(), QStringLiteral("a.png"));
+    QVERIFY(writeImage(testImage(), p0, 90));
+    const QString p1 = uniqueFilePath(dir.path(), QStringLiteral("a"), QStringLiteral("png"));
+    QCOMPARE(QFileInfo(p1).fileName(), QStringLiteral("a_1.png"));
+    QFile(p1).open(QIODevice::WriteOnly);
+    QCOMPARE(QFileInfo(uniqueFilePath(dir.path(), QStringLiteral("a"), QStringLiteral("png"))).fileName(),
+             QStringLiteral("a_2.png"));
+    QCOMPARE(QImage(p0).convertToFormat(QImage::Format_ARGB32), testImage());
+}
+
+void TestEditor::clipboardMimeData() {
+    std::unique_ptr<QMimeData> data(makeImageMimeData(testImage()));
+    QVERIFY(data->hasImage());
+    QVERIFY(data->hasFormat(QStringLiteral("PNG")));
+    QImage fromPng;
+    QVERIFY(fromPng.loadFromData(data->data(QStringLiteral("PNG")), "PNG"));
+    QCOMPARE(fromPng.convertToFormat(QImage::Format_ARGB32), testImage());
+}
+
+void TestEditor::maskedTooltipText() {
+    QCOMPARE(maskedText(QStringLiteral("secret")), QStringLiteral("se****"));
+    QCOMPARE(maskedText(QStringLiteral("ab")), QStringLiteral("**"));
+    auto w = makeWindow();
+    w->addRedactions({spec(QRect(0, 0, 10, 10), RedactionStyle::SolidBox, QStringLiteral("ai"))}, QStringLiteral("x"));
+    const QString tip = w->annotationItems().first()->toolTip();
+    QVERIFY(tip.contains(QStringLiteral("email")));
+    QVERIFY(tip.contains(QStringLiteral("jo**************")));
+    QVERIFY(!tip.contains(QStringLiteral("john")));
+}
+
+void TestEditor::openCountAndClosing() {
+    int starts = 0, closings = 0;
+    AnalysisHandler h;
+    h.start = [&](IEditorDocument*) { ++starts; };
+    h.cancel = [](IEditorDocument*) {};
+    h.closing = [&](IEditorDocument*) { ++closings; };
+    setAnalysisHandler(h);
+    const int before = openEditorCount();
+    {
+        auto w = makeWindow();
+        QCOMPARE(openEditorCount(), before + 1);
+        w->setAnalysisProgress(true, -1, QStringLiteral("OCR"));
+        w->setAnalysisProgress(false, 100, QString());
+    }
+    QCOMPARE(openEditorCount(), before);
+    QCOMPARE(closings, 1);
+    QCOMPARE(starts, 0);
+    setAnalysisHandler({});
+}
+
+QTEST_MAIN(TestEditor)
+#include "test_editor.moc"
