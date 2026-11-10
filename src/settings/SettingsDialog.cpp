@@ -22,6 +22,7 @@
 #include <QGroupBox>
 #include <QHBoxLayout>
 #include <QHeaderView>
+#include <QKeyEvent>
 #include <QKeySequence>
 #include <QLabel>
 #include <QLineEdit>
@@ -252,6 +253,7 @@ QWidget* SettingsDialog::buildDetectionTab() {
     ai->addRow(QStringLiteral("Mode:"), mode_);
 
     host_ = new QLineEdit(base_.ollamaHost);
+    host_->setObjectName(QStringLiteral("ollamaHost"));
     ai->addRow(QStringLiteral("Ollama host:"), host_);
 
     model_ = new QComboBox;
@@ -341,6 +343,7 @@ QWidget* SettingsDialog::buildDetectionTab() {
     rules_->setSelectionBehavior(QAbstractItemView::SelectRows);
     for (const CustomRule& r : base_.customRules) addRuleRow(r);
     connect(rules_, &QTableWidget::itemChanged, this, &SettingsDialog::updateRuleTest);
+    rules_->installEventFilter(this);  // Enter must not press OK (see eventFilter)
     rl->addWidget(rules_);
 
     auto* add = new QPushButton(QStringLiteral("Add"));
@@ -365,6 +368,7 @@ QWidget* SettingsDialog::buildDetectionTab() {
     ruleTestInput_->setObjectName(QStringLiteral("ruleTestInput"));
     ruleTestInput_->setPlaceholderText(QStringLiteral("Type text to test the custom rules"));
     connect(ruleTestInput_, &QLineEdit::textChanged, this, &SettingsDialog::updateRuleTest);
+    ruleTestInput_->installEventFilter(this);  // Enter must not press OK (see eventFilter)
     rl->addWidget(ruleTestInput_);
     ruleTestResult_ = new QLabel;
     ruleTestResult_->setObjectName(QStringLiteral("ruleTestResult"));
@@ -686,6 +690,28 @@ void SettingsDialog::accept() {
     }
     errorLabel_->hide();
     QDialog::accept();
+}
+
+bool SettingsDialog::eventFilter(QObject* watched, QEvent* event) {
+    // QLineEdit and a non-editing QAbstractItemView ignore Return/Enter, so the key reaches
+    // QDialog::keyPressEvent, which presses the default OK button and closes the dialog. In the
+    // rule test field and the rules table, Enter is part of the editing work, never a request to
+    // save: eat it. On the table it starts editing the current cell instead. An open cell editor
+    // is not affected: the item delegate commits the edit on Enter before this filter sees it.
+    // Key presses that cell widgets (category combo, group spin box) ignore propagate to the
+    // table and are eaten here too.
+    if (event->type() == QEvent::KeyPress && (watched == ruleTestInput_ || watched == rules_)) {
+        const int key = static_cast<QKeyEvent*>(event)->key();
+        if (key == Qt::Key_Return || key == Qt::Key_Enter) {
+            // The table only receives the key itself while no cell editor has focus.
+            if (watched == rules_) {
+                if (QTableWidgetItem* item = rules_->currentItem()) rules_->editItem(item);
+            }
+            event->accept();
+            return true;
+        }
+    }
+    return QDialog::eventFilter(watched, event);
 }
 
 void SettingsDialog::done(int result) {
