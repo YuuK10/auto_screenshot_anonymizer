@@ -50,6 +50,7 @@ add_library(aa_detect STATIC
     Redact.cpp
     OrtRuntime.h OrtRuntime.cpp
     OcrEngine.h OcrEngine.cpp
+    OllamaClient.h OllamaClient.cpp
     Detect.cpp
 )
 target_include_directories(aa_detect PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})

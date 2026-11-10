@@ -9,3 +9,4 @@ aa_add_test(test_ocr SOURCES test_ocr.cpp Golden.h LIBS aa_detect)
 # Qt cannot decode WebP samples: PNG copies (PIL convert("RGB")) live in tests/detect/data.
 target_compile_definitions(test_ocr PRIVATE AA_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data")
 set_tests_properties(test_ocr PROPERTIES TIMEOUT 600)
+aa_add_test(test_detect_mapping SOURCES test_detect_mapping.cpp Golden.h LIBS aa_detect)
