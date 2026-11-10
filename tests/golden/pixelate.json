@@ -1,0 +1,45 @@
+{
+ "input": "pixelate_input.png",
+ "cases": [
+  {
+   "box": [
+    10,
+    10,
+    210,
+    60
+   ],
+   "pixel_size": 12,
+   "output": "pixelate_0.png"
+  },
+  {
+   "box": [
+    0,
+    0,
+    37,
+    23
+   ],
+   "pixel_size": 8,
+   "output": "pixelate_1.png"
+  },
+  {
+   "box": [
+    50,
+    40,
+    53,
+    300
+   ],
+   "pixel_size": 12,
+   "output": "pixelate_2.png"
+  },
+  {
+   "box": [
+    100,
+    100,
+    101,
+    101
+   ],
+   "pixel_size": 4,
+   "output": "pixelate_3.png"
+  }
+ ]
+}

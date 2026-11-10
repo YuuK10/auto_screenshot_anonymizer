@@ -1,0 +1,43 @@
+#pragma once
+
+#include "AppSettings.h"
+#include "CaptureApi.h"
+
+#include <QIcon>
+#include <QObject>
+
+class QSystemTrayIcon;
+class QMenu;
+
+namespace aa {
+
+// Owns the tray icon and wires the modules together (capture -> editor, settings, hotkeys).
+class TrayApp : public QObject {
+    Q_OBJECT
+public:
+    explicit TrayApp(QObject* parent = nullptr);
+    ~TrayApp() override;
+
+    bool start();  // shows the tray icon and installs the hotkeys
+
+public slots:
+    void capture(aa::CaptureMode mode);
+    void openImageFile();
+    void editClipboardImage();
+    void showSettings();
+    void showAlreadyRunning();
+    void exitApp();
+
+private:
+    void applyHotkeys();
+    void onCaptured(const QImage& image);
+
+    AppSettings settings_;
+    QSystemTrayIcon* tray_ = nullptr;
+    QMenu* menu_ = nullptr;
+};
+
+// Programmatic app icon (no binary asset needed).
+QIcon makeAppIcon();
+
+}  // namespace aa

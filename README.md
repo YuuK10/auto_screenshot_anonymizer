@@ -1,5 +1,9 @@
 # Auto Anonymizer
 
+> **Status:** this Python CLI (now in `python/`) is the reference implementation. A native
+> Windows screenshot app in C++ / Qt 6 is being built from it: see [docs/PLAN.md](docs/PLAN.md)
+> and [CLAUDE.md](CLAUDE.md).
+
 Redacts sensitive information (names, national registry numbers, addresses, phones, emails,
 cookies, auth tokens, IPs, ...) in screenshots of apps, HTTP requests/responses, terminals, etc.
 
@@ -22,7 +26,7 @@ goes back to the clipboard.
 Requires Python 3.10+ (tested with 3.13) and [Ollama](https://ollama.com) running locally.
 
 ```bash
-py -3.13 -m pip install -r requirements.txt
+py -3.13 -m pip install -r python/requirements.txt
 ollama pull gemma4:e4b
 ```
 
@@ -31,13 +35,13 @@ The OCR models download automatically on first run.
 ## Usage
 
 ```bash
-py -3.13 anonymize.py screenshot.png                 # review window, then screenshot_anonymized.png
-py -3.13 anonymize.py                                # clipboard in -> clipboard out
-py -3.13 anonymize.py shot.png --auto                # no review window
-py -3.13 anonymize.py shot.png --mode box --box-color "#202020"
-py -3.13 anonymize.py shot.png --pixel-size 20 --padding 6
-py -3.13 anonymize.py shot.png --dry-run --verbose   # list detections, show OCR + model thinking
-py -3.13 anonymize.py shot.png -o out.png --clipboard
+py -3.13 python/anonymize.py screenshot.png                 # review window, then screenshot_anonymized.png
+py -3.13 python/anonymize.py                                # clipboard in -> clipboard out
+py -3.13 python/anonymize.py shot.png --auto                # no review window
+py -3.13 python/anonymize.py shot.png --mode box --box-color "#202020"
+py -3.13 python/anonymize.py shot.png --pixel-size 20 --padding 6
+py -3.13 python/anonymize.py shot.png --dry-run --verbose   # list detections, show OCR + model thinking
+py -3.13 python/anonymize.py shot.png -o out.png --clipboard
 ```
 
 Main options (`--help` for all):
@@ -89,7 +93,7 @@ register_provider("myapi", MyProvider)
 ```
 
 ```bash
-py -3.13 anonymize.py shot.png --provider-module my_provider.py --provider myapi --host https://...
+py -3.13 python/anonymize.py shot.png --provider-module my_provider.py --provider myapi --host https://...
 ```
 
 The answer must be JSON following `schema` (`findings` with `line_id`/`text`/`category`, and
@@ -100,4 +104,4 @@ The answer must be JSON following `schema` (`findings` with `line_id`/`text`/`ca
 - Always check the result before sharing: AI and OCR can miss things. The review window exists for that.
 - Pixelation with small `--pixel-size` on large text can stay partly readable; use `box` mode for
   maximum safety.
-- `samples/make_samples.py` generates synthetic test screenshots (fake data).
+- `python/make_samples.py` generates synthetic test screenshots (fake data).

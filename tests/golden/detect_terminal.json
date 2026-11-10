@@ -1,0 +1,551 @@
+{
+ "image": "terminal.png",
+ "width": 1100,
+ "height": 198,
+ "note": "Feed `lines` (not a fresh OCR) and `model_answer` to the C++ mapping code.",
+ "lines": [
+  {
+   "id": 0,
+   "text": "jdoe@devbox-17:~/projects$ export GITHUB_TOKEN=ghp_9fK2mQx7LpA0zR4tYb8NcV1wE6sD3hJ5uI0o",
+   "x0": 18.0,
+   "y0": 12.0,
+   "x1": 892.0,
+   "y1": 35.0,
+   "words": [
+    {
+     "text": "jdoe@devbox-17:~/projects$",
+     "x0": 22.0,
+     "y0": 12.0,
+     "x1": 281.0,
+     "y1": 34.0
+    },
+    {
+     "text": "export",
+     "x0": 290.0,
+     "y0": 12.0,
+     "x1": 351.0,
+     "y1": 34.0
+    },
+    {
+     "text": "GITHUB_TOKEN=ghp_9fK2mQx7LpA0zR4tYb8NcV1wE6sD3hJ5uI0o",
+     "x0": 359.0,
+     "y0": 12.0,
+     "x1": 891.0,
+     "y1": 34.0
+    }
+   ]
+  },
+  {
+   "id": 1,
+   "text": "jdoe@devbox-17:~/projects$ ssh admin@10.42.8.15",
+   "x0": 18.0,
+   "y0": 41.0,
+   "x1": 492.0,
+   "y1": 63.0,
+   "words": [
+    {
+     "text": "jdoe@devbox-17:~/projects$",
+     "x0": 22.0,
+     "y0": 41.0,
+     "x1": 282.0,
+     "y1": 63.0
+    },
+    {
+     "text": "ssh",
+     "x0": 289.0,
+     "y0": 41.0,
+     "x1": 322.0,
+     "y1": 63.0
+    },
+    {
+     "text": "admin@10.42.8.15",
+     "x0": 329.0,
+     "y0": 41.0,
+     "x1": 491.0,
+     "y1": 63.0
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "text": "admin@10.42.8.15'spassword:",
+   "x0": 18.0,
+   "y0": 67.0,
+   "x1": 301.0,
+   "y1": 92.0,
+   "words": [
+    {
+     "text": "admin@10.42.8.15'spassword:",
+     "x0": 21.0,
+     "y0": 66.0,
+     "x1": 302.0,
+     "y1": 91.0
+    }
+   ]
+  },
+  {
+   "id": 3,
+   "text": "Last login: Mon Nov 9 08:12:44 2026 from 192.168.1.23",
+   "x0": 18.0,
+   "y0": 96.0,
+   "x1": 562.0,
+   "y1": 119.0,
+   "words": [
+    {
+     "text": "Last",
+     "x0": 22.0,
+     "y0": 96.0,
+     "x1": 61.0,
+     "y1": 118.0
+    },
+    {
+     "text": "login:",
+     "x0": 69.0,
+     "y0": 96.0,
+     "x1": 131.0,
+     "y1": 118.0
+    },
+    {
+     "text": "Mon",
+     "x0": 139.0,
+     "y0": 96.0,
+     "x1": 171.0,
+     "y1": 118.0
+    },
+    {
+     "text": "Nov",
+     "x0": 179.0,
+     "y0": 96.0,
+     "x1": 212.0,
+     "y1": 118.0
+    },
+    {
+     "text": "9",
+     "x0": 231.0,
+     "y0": 96.0,
+     "x1": 241.0,
+     "y1": 118.0
+    },
+    {
+     "text": "08:12:44",
+     "x0": 249.0,
+     "y0": 96.0,
+     "x1": 329.0,
+     "y1": 118.0
+    },
+    {
+     "text": "2026",
+     "x0": 341.0,
+     "y0": 96.0,
+     "x1": 381.0,
+     "y1": 118.0
+    },
+    {
+     "text": "from",
+     "x0": 392.0,
+     "y0": 96.0,
+     "x1": 432.0,
+     "y1": 118.0
+    },
+    {
+     "text": "192.168.1.23",
+     "x0": 440.0,
+     "y0": 96.0,
+     "x1": 561.0,
+     "y1": 118.0
+    }
+   ]
+  },
+  {
+   "id": 4,
+   "text": "[admin@db-prod ~]$ psq1 -U app -h localhost",
+   "x0": 19.0,
+   "y0": 123.0,
+   "x1": 453.0,
+   "y1": 149.0,
+   "words": [
+    {
+     "text": "[admin@db-prod",
+     "x0": 20.0,
+     "y0": 123.0,
+     "x1": 158.0,
+     "y1": 148.0
+    },
+    {
+     "text": "~]$",
+     "x0": 169.0,
+     "y0": 123.0,
+     "x1": 200.0,
+     "y1": 148.0
+    },
+    {
+     "text": "psq1",
+     "x0": 211.0,
+     "y0": 123.0,
+     "x1": 250.0,
+     "y1": 148.0
+    },
+    {
+     "text": "-U",
+     "x0": 261.0,
+     "y0": 123.0,
+     "x1": 279.0,
+     "y1": 148.0
+    },
+    {
+     "text": "app",
+     "x0": 290.0,
+     "y0": 123.0,
+     "x1": 321.0,
+     "y1": 148.0
+    },
+    {
+     "text": "-h",
+     "x0": 332.0,
+     "y0": 123.0,
+     "x1": 350.0,
+     "y1": 148.0
+    },
+    {
+     "text": "localhost",
+     "x0": 361.0,
+     "y0": 123.0,
+     "x1": 450.0,
+     "y1": 148.0
+    }
+   ]
+  },
+  {
+   "id": 5,
+   "text": "psq1 (16.2) Type \"help\" for help.",
+   "x0": 17.0,
+   "y0": 152.0,
+   "x1": 350.0,
+   "y1": 176.0,
+   "words": [
+    {
+     "text": "psq1",
+     "x0": 20.0,
+     "y0": 152.0,
+     "x1": 62.0,
+     "y1": 175.0
+    },
+    {
+     "text": "(16.2)",
+     "x0": 70.0,
+     "y0": 152.0,
+     "x1": 131.0,
+     "y1": 175.0
+    },
+    {
+     "text": "Type",
+     "x0": 139.0,
+     "y0": 152.0,
+     "x1": 181.0,
+     "y1": 175.0
+    },
+    {
+     "text": "\"help\"",
+     "x0": 189.0,
+     "y0": 152.0,
+     "x1": 250.0,
+     "y1": 175.0
+    },
+    {
+     "text": "for",
+     "x0": 262.0,
+     "y0": 152.0,
+     "x1": 292.0,
+     "y1": 175.0
+    },
+    {
+     "text": "help.",
+     "x0": 300.0,
+     "y0": 151.0,
+     "x1": 351.0,
+     "y1": 175.0
+    }
+   ]
+  }
+ ],
+ "model_answer": "{\"findings\": [{\"line_id\": 0, \"text\": \"export GITHUB_TOKEN=ghp_9fK2mQx7LpA0zR4tYb8NcV1wE6sD3hJ5uI0o\", \"category\": \"person_name\", \"reason\": \"exact\"}, {\"line_id\": 1, \"text\": \"SSH ADMIN@10.42.8.15\", \"category\": \"Email\", \"reason\": \"case\"}, {\"line_id\": 3, \"text\": \"admin@10.42.8.15'spassword:\", \"category\": \"auth-token\", \"reason\": \"wrong line\"}, {\"line_id\": 3, \"text\": \"from192.168.1.23\", \"category\": \"address\", \"reason\": \"no spaces\"}, {\"line_id\": 4, \"text\": \"zztsohlacol h-qq\", \"category\": \"other\", \"reason\": \"garbled\"}, {\"line_id\": 5, \"text\": \"for help.\", \"category\": \"person_name\", \"reason\": \"exact\"}], \"regions\": [{\"box_2d\": [100, 200, 300, 400], \"category\": \"face\", \"reason\": \"region\"}, {\"box_2d\": [900, 950, 1200, -5], \"category\": \"qr_code\", \"reason\": \"clamped\"}, {\"box_2d\": [1, 2, 3], \"category\": \"signature\"}]}",
+ "boxes": [
+  {
+   "x0": 489,
+   "y0": 12,
+   "x1": 891,
+   "y1": 34,
+   "category": "auth_token",
+   "text": "ghp_9fK2mQx7LpA0zR4tYb8NcV1wE6sD3hJ5uI0o",
+   "source": "rules",
+   "reason": "regex match",
+   "enabled": true
+  },
+  {
+   "x0": 489,
+   "y0": 12,
+   "x1": 891,
+   "y1": 34,
+   "category": "auth_token",
+   "text": "ghp_9fK2mQx7LpA0zR4tYb8NcV1wE6sD3hJ5uI0o",
+   "source": "rules",
+   "reason": "regex match",
+   "enabled": true
+  },
+  {
+   "x0": 329,
+   "y0": 41,
+   "x1": 491,
+   "y1": 63,
+   "category": "email",
+   "text": "admin@10.42.8.15",
+   "source": "rules",
+   "reason": "regex match",
+   "enabled": true
+  },
+  {
+   "x0": 390,
+   "y0": 41,
+   "x1": 491,
+   "y1": 63,
+   "category": "ip_address",
+   "text": "10.42.8.15",
+   "source": "rules",
+   "reason": "regex match",
+   "enabled": true
+  },
+  {
+   "x0": 21,
+   "y0": 66,
+   "x1": 188,
+   "y1": 91,
+   "category": "email",
+   "text": "admin@10.42.8.15",
+   "source": "rules",
+   "reason": "regex match",
+   "enabled": true
+  },
+  {
+   "x0": 83,
+   "y0": 66,
+   "x1": 188,
+   "y1": 91,
+   "category": "ip_address",
+   "text": "10.42.8.15",
+   "source": "rules",
+   "reason": "regex match",
+   "enabled": true
+  },
+  {
+   "x0": 440,
+   "y0": 96,
+   "x1": 561,
+   "y1": 118,
+   "category": "ip_address",
+   "text": "192.168.1.23",
+   "source": "rules",
+   "reason": "regex match",
+   "enabled": true
+  },
+  {
+   "x0": 290,
+   "y0": 12,
+   "x1": 891,
+   "y1": 34,
+   "category": "person_name",
+   "text": "export GITHUB_TOKEN=ghp_9fK2mQx7LpA0zR4tYb8NcV1wE6sD3hJ5uI0o",
+   "source": "ai",
+   "reason": "exact",
+   "enabled": true
+  },
+  {
+   "x0": 289,
+   "y0": 41,
+   "x1": 491,
+   "y1": 63,
+   "category": "email",
+   "text": "ssh admin@10.42.8.15",
+   "source": "ai",
+   "reason": "case",
+   "enabled": true
+  },
+  {
+   "x0": 21,
+   "y0": 66,
+   "x1": 302,
+   "y1": 91,
+   "category": "auth_token",
+   "text": "admin@10.42.8.15'spassword:",
+   "source": "ai",
+   "reason": "wrong line",
+   "enabled": true
+  },
+  {
+   "x0": 392,
+   "y0": 96,
+   "x1": 561,
+   "y1": 118,
+   "category": "address",
+   "text": "from 192.168.1.23",
+   "source": "ai",
+   "reason": "no spaces",
+   "enabled": true
+  },
+  {
+   "x0": 19,
+   "y0": 123,
+   "x1": 453,
+   "y1": 149,
+   "category": "other",
+   "text": "[admin@db-prod ~]$ psq1 -U app -h localhost",
+   "source": "ai",
+   "reason": "garbled (whole line: exact text not found)",
+   "enabled": true
+  },
+  {
+   "x0": 262,
+   "y0": 151,
+   "x1": 351,
+   "y1": 175,
+   "category": "person_name",
+   "text": "for help.",
+   "source": "ai",
+   "reason": "exact",
+   "enabled": true
+  },
+  {
+   "x0": 21,
+   "y0": 66,
+   "x1": 302,
+   "y1": 91,
+   "category": "auth_token",
+   "text": "admin@10.42.8.15'spassword:",
+   "source": "ai",
+   "reason": "repeated value",
+   "enabled": true
+  },
+  {
+   "x0": 290,
+   "y0": 12,
+   "x1": 891,
+   "y1": 34,
+   "category": "person_name",
+   "text": "export GITHUB_TOKEN=ghp_9fK2mQx7LpA0zR4tYb8NcV1wE6sD3hJ5uI0o",
+   "source": "ai",
+   "reason": "repeated value",
+   "enabled": true
+  },
+  {
+   "x0": 262,
+   "y0": 151,
+   "x1": 351,
+   "y1": 175,
+   "category": "person_name",
+   "text": "for help.",
+   "source": "ai",
+   "reason": "repeated value",
+   "enabled": true
+  },
+  {
+   "x0": 289,
+   "y0": 41,
+   "x1": 491,
+   "y1": 63,
+   "category": "email",
+   "text": "ssh admin@10.42.8.15",
+   "source": "ai",
+   "reason": "repeated value",
+   "enabled": true
+  },
+  {
+   "x0": 220,
+   "y0": 20,
+   "x1": 440,
+   "y1": 59,
+   "category": "face",
+   "text": "",
+   "source": "ai",
+   "reason": "region",
+   "enabled": true
+  },
+  {
+   "x0": 0,
+   "y0": 178,
+   "x1": 1045,
+   "y1": 198,
+   "category": "qr_code",
+   "text": "",
+   "source": "ai",
+   "reason": "clamped",
+   "enabled": true
+  }
+ ],
+ "final_boxes_padding4": [
+  {
+   "x0": 216,
+   "y0": 8,
+   "x1": 895,
+   "y1": 67,
+   "category": "person_name+auth_token+face+email+ip_address",
+   "text": "export GITHUB_TOKEN=ghp_9fK2mQx7LpA0zR4tYb8NcV1wE6sD3hJ5uI0o | ghp_9fK2mQx7LpA0zR4tYb8NcV1wE6sD3hJ5uI0o | ssh admin@10.42.8.15 | admin@10.42.8.15 | 10.42.8.15",
+   "source": "ai+rules",
+   "reason": "exact",
+   "enabled": true
+  },
+  {
+   "x0": 17,
+   "y0": 62,
+   "x1": 306,
+   "y1": 95,
+   "category": "email+auth_token+ip_address",
+   "text": "admin@10.42.8.15 | admin@10.42.8.15'spassword: | 10.42.8.15",
+   "source": "rules+ai",
+   "reason": "regex match",
+   "enabled": true
+  },
+  {
+   "x0": 388,
+   "y0": 92,
+   "x1": 565,
+   "y1": 122,
+   "category": "address+ip_address",
+   "text": "from 192.168.1.23 | 192.168.1.23",
+   "source": "ai+rules",
+   "reason": "no spaces",
+   "enabled": true
+  },
+  {
+   "x0": 15,
+   "y0": 119,
+   "x1": 457,
+   "y1": 153,
+   "category": "other",
+   "text": "[admin@db-prod ~]$ psq1 -U app -h localhost",
+   "source": "ai",
+   "reason": "garbled (whole line: exact text not found)",
+   "enabled": true
+  },
+  {
+   "x0": 258,
+   "y0": 147,
+   "x1": 355,
+   "y1": 179,
+   "category": "person_name",
+   "text": "for help.",
+   "source": "ai",
+   "reason": "exact",
+   "enabled": true
+  },
+  {
+   "x0": 0,
+   "y0": 174,
+   "x1": 1049,
+   "y1": 198,
+   "category": "qr_code",
+   "text": "",
+   "source": "ai",
+   "reason": "clamped",
+   "enabled": true
+  }
+ ]
+}

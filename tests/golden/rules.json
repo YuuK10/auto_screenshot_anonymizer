@@ -1,0 +1,387 @@
+{
+ "note": "start/end are Python str indices (Unicode code points)",
+ "cases": [
+  {
+   "text": "Contact: john.doe@example.com or jane_d+test@mail.co.uk",
+   "matches": [
+    {
+     "category": "email",
+     "start": 9,
+     "end": 29,
+     "value": "john.doe@example.com"
+    },
+    {
+     "category": "email",
+     "start": 33,
+     "end": 55,
+     "value": "jane_d+test@mail.co.uk"
+    }
+   ]
+  },
+  {
+   "text": "Authorization: Bearer abcdef1234567890XYZ",
+   "matches": [
+    {
+     "category": "auth_token",
+     "start": 22,
+     "end": 41,
+     "value": "abcdef1234567890XYZ"
+    }
+   ]
+  },
+  {
+   "text": "Authorization: Basic dXNlcjpwYXNzd29yZA==",
+   "matches": [
+    {
+     "category": "auth_token",
+     "start": 21,
+     "end": 41,
+     "value": "dXNlcjpwYXNzd29yZA=="
+    }
+   ]
+  },
+  {
+   "text": "token eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0In0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U",
+   "matches": [
+    {
+     "category": "auth_token",
+     "start": 6,
+     "end": 90,
+     "value": "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0In0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U"
+    },
+    {
+     "category": "auth_token",
+     "start": 6,
+     "end": 90,
+     "value": "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0In0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U"
+    }
+   ]
+  },
+  {
+   "text": "api_key=sk-live-1234567890abcdef",
+   "matches": [
+    {
+     "category": "auth_token",
+     "start": 8,
+     "end": 32,
+     "value": "sk-live-1234567890abcdef"
+    },
+    {
+     "category": "auth_token",
+     "start": 8,
+     "end": 32,
+     "value": "sk-live-1234567890abcdef"
+    },
+    {
+     "category": "auth_token",
+     "start": 8,
+     "end": 32,
+     "value": "sk-live-1234567890abcdef"
+    }
+   ]
+  },
+  {
+   "text": "password: \"hunter2hunter2\"",
+   "matches": [
+    {
+     "category": "auth_token",
+     "start": 11,
+     "end": 25,
+     "value": "hunter2hunter2"
+    },
+    {
+     "category": "auth_token",
+     "start": 11,
+     "end": 25,
+     "value": "hunter2hunter2"
+    }
+   ]
+  },
+  {
+   "text": "GITHUB_TOKEN=ghp_abcdefghijklmnopqrstuvwxyz0123456789",
+   "matches": [
+    {
+     "category": "auth_token",
+     "start": 13,
+     "end": 53,
+     "value": "ghp_abcdefghijklmnopqrstuvwxyz0123456789"
+    },
+    {
+     "category": "auth_token",
+     "start": 13,
+     "end": 53,
+     "value": "ghp_abcdefghijklmnopqrstuvwxyz0123456789"
+    }
+   ]
+  },
+  {
+   "text": "AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+   "matches": [
+    {
+     "category": "auth_token",
+     "start": 22,
+     "end": 62,
+     "value": "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"
+    }
+   ]
+  },
+  {
+   "text": "export DB_PASSWORD: s3cr3t-value",
+   "matches": [
+    {
+     "category": "auth_token",
+     "start": 20,
+     "end": 32,
+     "value": "s3cr3t-value"
+    }
+   ]
+  },
+  {
+   "text": "key AKIAIOSFODNN7EXAMPLE and AIzaSyA-1234567890abcdefghijklmnopqrstu",
+   "matches": [
+    {
+     "category": "auth_token",
+     "start": 4,
+     "end": 24,
+     "value": "AKIAIOSFODNN7EXAMPLE"
+    },
+    {
+     "category": "auth_token",
+     "start": 29,
+     "end": 68,
+     "value": "AIzaSyA-1234567890abcdefghijklmnopqrstu"
+    }
+   ]
+  },
+  {
+   "text": "-----BEGIN RSA PRIVATE KEY-----",
+   "matches": [
+    {
+     "category": "auth_token",
+     "start": 0,
+     "end": 31,
+     "value": "-----BEGIN RSA PRIVATE KEY-----"
+    }
+   ]
+  },
+  {
+   "text": "Cookie: SESSIONID=abc123; theme=dark; csrftoken=zzz",
+   "matches": [
+    {
+     "category": "auth_token",
+     "start": 18,
+     "end": 24,
+     "value": "abc123"
+    },
+    {
+     "category": "cookie",
+     "start": 8,
+     "end": 51,
+     "value": "SESSIONID=abc123; theme=dark; csrftoken=zzz"
+    }
+   ]
+  },
+  {
+   "text": "Set-Cookie: sid=31d4d96e407aad42; Path=/; Secure; HttpOnly",
+   "matches": [
+    {
+     "category": "cookie",
+     "start": 12,
+     "end": 58,
+     "value": "sid=31d4d96e407aad42; Path=/; Secure; HttpOnly"
+    }
+   ]
+  },
+  {
+   "text": "Rijksregisternummer: 85.07.30-033.28",
+   "matches": [
+    {
+     "category": "national_id",
+     "start": 21,
+     "end": 36,
+     "value": "85.07.30-033.28"
+    },
+    {
+     "category": "phone",
+     "start": 21,
+     "end": 36,
+     "value": "85.07.30-033.28"
+    }
+   ]
+  },
+  {
+   "text": "NN 850730 033 28 and 85073003328",
+   "matches": [
+    {
+     "category": "national_id",
+     "start": 3,
+     "end": 16,
+     "value": "850730 033 28"
+    },
+    {
+     "category": "national_id",
+     "start": 21,
+     "end": 32,
+     "value": "85073003328"
+    },
+    {
+     "category": "phone",
+     "start": 3,
+     "end": 16,
+     "value": "850730 033 28"
+    },
+    {
+     "category": "phone",
+     "start": 21,
+     "end": 32,
+     "value": "85073003328"
+    }
+   ]
+  },
+  {
+   "text": "IBAN BE71 0961 2345 6769 and FR7630006000011234567890189",
+   "matches": [
+    {
+     "category": "bank_account",
+     "start": 5,
+     "end": 24,
+     "value": "BE71 0961 2345 6769"
+    },
+    {
+     "category": "bank_account",
+     "start": 29,
+     "end": 56,
+     "value": "FR7630006000011234567890189"
+    },
+    {
+     "category": "phone",
+     "start": 10,
+     "end": 24,
+     "value": "0961 2345 6769"
+    }
+   ]
+  },
+  {
+   "text": "Card 4111 1111 1111 1111 exp 12/29",
+   "matches": [
+    {
+     "category": "bank_account",
+     "start": 5,
+     "end": 24,
+     "value": "4111 1111 1111 1111"
+    }
+   ]
+  },
+  {
+   "text": "Tel: +32 470 12 34 56, fax 02/123.45.67",
+   "matches": [
+    {
+     "category": "phone",
+     "start": 5,
+     "end": 21,
+     "value": "+32 470 12 34 56"
+    },
+    {
+     "category": "phone",
+     "start": 27,
+     "end": 39,
+     "value": "02/123.45.67"
+    }
+   ]
+  },
+  {
+   "text": "Call 0470123456 or (02) 555 12 12",
+   "matches": [
+    {
+     "category": "phone",
+     "start": 5,
+     "end": 15,
+     "value": "0470123456"
+    }
+   ]
+  },
+  {
+   "text": "short number 123 45 not a phone",
+   "matches": []
+  },
+  {
+   "text": "server 192.168.1.20 and 10.0.0.256 invalid, 8.8.8.8 ok",
+   "matches": [
+    {
+     "category": "ip_address",
+     "start": 7,
+     "end": 19,
+     "value": "192.168.1.20"
+    },
+    {
+     "category": "ip_address",
+     "start": 44,
+     "end": 51,
+     "value": "8.8.8.8"
+    }
+   ]
+  },
+  {
+   "text": "Accès refusé pour élodie.dupré@exemple.be",
+   "matches": [
+    {
+     "category": "email",
+     "start": 18,
+     "end": 41,
+     "value": "élodie.dupré@exemple.be"
+    }
+   ]
+  },
+  {
+   "text": "Nom: Zoë Ångström, token=ÄÖÜabc123xyz",
+   "matches": [
+    {
+     "category": "auth_token",
+     "start": 25,
+     "end": 37,
+     "value": "ÄÖÜabc123xyz"
+    }
+   ]
+  },
+  {
+   "text": "Authorization: Negotiate YIIGhgYJKoZIhvcSAQICAQBuggZ1",
+   "matches": []
+  },
+  {
+   "text": "no secrets here, just HTTP/1.1 200 OK",
+   "matches": []
+  },
+  {
+   "text": "x-api-key: 0123456789abcdef0123",
+   "matches": [
+    {
+     "category": "auth_token",
+     "start": 11,
+     "end": 31,
+     "value": "0123456789abcdef0123"
+    }
+   ]
+  },
+  {
+   "text": "client_secret = 'abcd1234efgh5678'",
+   "matches": [
+    {
+     "category": "auth_token",
+     "start": 17,
+     "end": 33,
+     "value": "abcd1234efgh5678"
+    },
+    {
+     "category": "auth_token",
+     "start": 17,
+     "end": 33,
+     "value": "abcd1234efgh5678"
+    }
+   ]
+  },
+  {
+   "text": "user@host:~$ ls -la",
+   "matches": []
+  }
+ ]
+}

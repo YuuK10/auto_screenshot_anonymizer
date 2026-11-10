@@ -1,0 +1,770 @@
+{
+ "image": "http_request.png",
+ "width": 1100,
+ "height": 338,
+ "note": "Feed `lines` (not a fresh OCR) and `model_answer` to the C++ mapping code.",
+ "lines": [
+  {
+   "id": 0,
+   "text": "POST/api/v1/account/update HTTP/1.1",
+   "x0": 18.0,
+   "y0": 14.0,
+   "x1": 381.0,
+   "y1": 34.0,
+   "words": [
+    {
+     "text": "POST",
+     "x0": 21.0,
+     "y0": 14.0,
+     "x1": 61.0,
+     "y1": 34.0
+    },
+    {
+     "text": "/api/v1/account/update",
+     "x0": 71.0,
+     "y0": 14.0,
+     "x1": 291.0,
+     "y1": 34.0
+    },
+    {
+     "text": "HTTP/1.1",
+     "x0": 301.0,
+     "y0": 14.0,
+     "x1": 381.0,
+     "y1": 34.0
+    }
+   ]
+  },
+  {
+   "id": 1,
+   "text": "Host: portal.example-bank.be",
+   "x0": 18.0,
+   "y0": 42.0,
+   "x1": 302.0,
+   "y1": 63.0,
+   "words": [
+    {
+     "text": "Host:",
+     "x0": 21.0,
+     "y0": 42.0,
+     "x1": 70.0,
+     "y1": 63.0
+    },
+    {
+     "text": "portal.example-bank.be",
+     "x0": 81.0,
+     "y0": 42.0,
+     "x1": 301.0,
+     "y1": 63.0
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "text": "Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJqZGVwcmV6In0.Qm9ndXNTaWduYXR1cmUxMjM",
+   "x0": 18.0,
+   "y0": 69.0,
+   "x1": 922.0,
+   "y1": 92.0,
+   "words": [
+    {
+     "text": "Authorization:",
+     "x0": 22.0,
+     "y0": 69.0,
+     "x1": 162.0,
+     "y1": 92.0
+    },
+    {
+     "text": "Bearer",
+     "x0": 171.0,
+     "y0": 69.0,
+     "x1": 231.0,
+     "y1": 92.0
+    },
+    {
+     "text": "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJqZGVwcmV6In0.Qm9ndXNTaWduYXR1cmUxMjM",
+     "x0": 240.0,
+     "y0": 69.0,
+     "x1": 921.0,
+     "y1": 92.0
+    }
+   ]
+  },
+  {
+   "id": 3,
+   "text": "Cookie: SESSIONID=8f3a2c91d7e44b0a9c1e; csrftoken=Zx81LmQ02pAbR7",
+   "x0": 18.0,
+   "y0": 96.0,
+   "x1": 661.0,
+   "y1": 119.0,
+   "words": [
+    {
+     "text": "Cookie:",
+     "x0": 22.0,
+     "y0": 96.0,
+     "x1": 90.0,
+     "y1": 118.0
+    },
+    {
+     "text": "SESSIONID=8f3a2c91d7e44b0a9c1e;",
+     "x0": 99.0,
+     "y0": 96.0,
+     "x1": 410.0,
+     "y1": 118.0
+    },
+    {
+     "text": "csrftoken=Zx81LmQ02pAbR7",
+     "x0": 422.0,
+     "y0": 96.0,
+     "x1": 660.0,
+     "y1": 118.0
+    }
+   ]
+  },
+  {
+   "id": 4,
+   "text": "Content-Type: application/json",
+   "x0": 18.0,
+   "y0": 126.0,
+   "x1": 321.0,
+   "y1": 147.0,
+   "words": [
+    {
+     "text": "Content-Type:",
+     "x0": 21.0,
+     "y0": 126.0,
+     "x1": 150.0,
+     "y1": 147.0
+    },
+    {
+     "text": "application/json",
+     "x0": 162.0,
+     "y0": 126.0,
+     "x1": 319.0,
+     "y1": 147.0
+    }
+   ]
+  },
+  {
+   "id": 5,
+   "text": "{\"firstName\": \"Julie\", \"lastName\": \"Deprez\", \"email\": \"julie.deprez@example.com\",",
+   "x0": 17.0,
+   "y0": 180.0,
+   "x1": 830.0,
+   "y1": 203.0,
+   "words": [
+    {
+     "text": "{\"firstName\":",
+     "x0": 21.0,
+     "y0": 180.0,
+     "x1": 150.0,
+     "y1": 203.0
+    },
+    {
+     "text": "\"Julie\",",
+     "x0": 160.0,
+     "y0": 180.0,
+     "x1": 241.0,
+     "y1": 203.0
+    },
+    {
+     "text": "\"lastName\":",
+     "x0": 250.0,
+     "y0": 180.0,
+     "x1": 361.0,
+     "y1": 203.0
+    },
+    {
+     "text": "\"Deprez\",",
+     "x0": 370.0,
+     "y0": 180.0,
+     "x1": 460.0,
+     "y1": 203.0
+    },
+    {
+     "text": "\"email\":",
+     "x0": 470.0,
+     "y0": 180.0,
+     "x1": 552.0,
+     "y1": 203.0
+    },
+    {
+     "text": "\"julie.deprez@example.com\",",
+     "x0": 562.0,
+     "y0": 180.0,
+     "x1": 830.0,
+     "y1": 203.0
+    }
+   ]
+  },
+  {
+   "id": 6,
+   "text": "\"phone\": \"+32 475 12 34 56\", \"nationalNumber\": \"85.07.30-033.28\"}",
+   "x0": 28.0,
+   "y0": 208.0,
+   "x1": 682.0,
+   "y1": 231.0,
+   "words": [
+    {
+     "text": "\"phone\":",
+     "x0": 28.0,
+     "y0": 208.0,
+     "x1": 110.0,
+     "y1": 231.0
+    },
+    {
+     "text": "\"+32",
+     "x0": 120.0,
+     "y0": 208.0,
+     "x1": 161.0,
+     "y1": 230.0
+    },
+    {
+     "text": "475",
+     "x0": 171.0,
+     "y0": 208.0,
+     "x1": 201.0,
+     "y1": 230.0
+    },
+    {
+     "text": "12",
+     "x0": 210.0,
+     "y0": 208.0,
+     "x1": 232.0,
+     "y1": 230.0
+    },
+    {
+     "text": "34",
+     "x0": 242.0,
+     "y0": 208.0,
+     "x1": 259.0,
+     "y1": 230.0
+    },
+    {
+     "text": "56\",",
+     "x0": 269.0,
+     "y0": 208.0,
+     "x1": 310.0,
+     "y1": 230.0
+    },
+    {
+     "text": "\"nationalNumber\":",
+     "x0": 320.0,
+     "y0": 208.0,
+     "x1": 494.0,
+     "y1": 230.0
+    },
+    {
+     "text": "\"85.07.30-033.28\"}",
+     "x0": 502.0,
+     "y0": 208.0,
+     "x1": 682.0,
+     "y1": 230.0
+    }
+   ]
+  },
+  {
+   "id": 7,
+   "text": "HTTP/1.1 200 0K",
+   "x0": 18.0,
+   "y0": 267.0,
+   "x1": 172.0,
+   "y1": 284.0,
+   "words": [
+    {
+     "text": "HTTP/1.1",
+     "x0": 20.0,
+     "y0": 267.0,
+     "x1": 100.0,
+     "y1": 284.0
+    },
+    {
+     "text": "200",
+     "x0": 111.0,
+     "y0": 267.0,
+     "x1": 140.0,
+     "y1": 284.0
+    },
+    {
+     "text": "0K",
+     "x0": 150.0,
+     "y0": 267.0,
+     "x1": 168.0,
+     "y1": 284.0
+    }
+   ]
+  },
+  {
+   "id": 8,
+   "text": "Set-Cookie: refresh_token=r7Yq2LmN0pXc44TzKb19; HttpOnly; Secure",
+   "x0": 17.0,
+   "y0": 293.0,
+   "x1": 661.0,
+   "y1": 315.0,
+   "words": [
+    {
+     "text": "Set-Cookie:",
+     "x0": 20.0,
+     "y0": 293.0,
+     "x1": 132.0,
+     "y1": 314.0
+    },
+    {
+     "text": "refresh_token=r7Yq2LmN0pXc44TzKb19;",
+     "x0": 138.0,
+     "y0": 293.0,
+     "x1": 492.0,
+     "y1": 314.0
+    },
+    {
+     "text": "HttpOnly;",
+     "x0": 498.0,
+     "y0": 293.0,
+     "x1": 590.0,
+     "y1": 314.0
+    },
+    {
+     "text": "Secure",
+     "x0": 600.0,
+     "y0": 293.0,
+     "x1": 660.0,
+     "y1": 314.0
+    }
+   ]
+  }
+ ],
+ "model_answer": "{\"findings\": [{\"line_id\": 0, \"text\": \"POST/api/v1/account/update HTTP/1.1\", \"category\": \"person_name\", \"reason\": \"exact\"}, {\"line_id\": 1, \"text\": \"HOST: PORTAL.EXAMPLE-BANK.BE\", \"category\": \"Email\", \"reason\": \"case\"}, {\"line_id\": 3, \"text\": \"Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJqZGVwcmV6In0.Qm9ndXNTaWduYXR1cmUxMjM\", \"category\": \"auth-token\", \"reason\": \"wrong line\"}, {\"line_id\": 3, \"text\": \"SESSIONID=8f3a2c91d7e44b0a9c1e;csrftoken=Zx81LmQ02pAbR7\", \"category\": \"address\", \"reason\": \"no spaces\"}, {\"line_id\": 4, \"text\": \"zznosj/noitacilppa :epyT-tnetnoCqq\", \"category\": \"other\", \"reason\": \"garbled\"}, {\"line_id\": 5, \"text\": \"\\\"email\\\": \\\"julie.deprez@example.com\\\",\", \"category\": \"person_name\", \"reason\": \"exact\"}, {\"line_id\": 6, \"text\": \"\\\"NATIONALNUMBER\\\": \\\"85.07.30-033.28\\\"}\", \"category\": \"Email\", \"reason\": \"case\"}, {\"line_id\": 8, \"text\": \"200 0K\", \"category\": \"auth-token\", \"reason\": \"wrong line\"}], \"regions\": [{\"box_2d\": [100, 200, 300, 400], \"category\": \"face\", \"reason\": \"region\"}, {\"box_2d\": [900, 950, 1200, -5], \"category\": \"qr_code\", \"reason\": \"clamped\"}, {\"box_2d\": [1, 2, 3], \"category\": \"signature\"}]}",
+ "boxes": [
+  {
+   "x0": 240,
+   "y0": 69,
+   "x1": 921,
+   "y1": 92,
+   "category": "auth_token",
+   "text": "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJqZGVwcmV6In0.Qm9ndXNTaWduYXR1cmUxMjM",
+   "source": "rules",
+   "reason": "regex match",
+   "enabled": true
+  },
+  {
+   "x0": 240,
+   "y0": 69,
+   "x1": 921,
+   "y1": 92,
+   "category": "auth_token",
+   "text": "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJqZGVwcmV6In0.Qm9ndXNTaWduYXR1cmUxMjM",
+   "source": "rules",
+   "reason": "regex match",
+   "enabled": true
+  },
+  {
+   "x0": 199,
+   "y0": 96,
+   "x1": 400,
+   "y1": 118,
+   "category": "auth_token",
+   "text": "8f3a2c91d7e44b0a9c1e",
+   "source": "rules",
+   "reason": "regex match",
+   "enabled": true
+  },
+  {
+   "x0": 521,
+   "y0": 96,
+   "x1": 660,
+   "y1": 118,
+   "category": "auth_token",
+   "text": "Zx81LmQ02pAbR7",
+   "source": "rules",
+   "reason": "regex match",
+   "enabled": true
+  },
+  {
+   "x0": 521,
+   "y0": 96,
+   "x1": 660,
+   "y1": 118,
+   "category": "auth_token",
+   "text": "Zx81LmQ02pAbR7",
+   "source": "rules",
+   "reason": "regex match",
+   "enabled": true
+  },
+  {
+   "x0": 99,
+   "y0": 96,
+   "x1": 660,
+   "y1": 118,
+   "category": "cookie",
+   "text": "SESSIONID=8f3a2c91d7e44b0a9c1e; csrftoken=Zx81LmQ02pAbR7",
+   "source": "rules",
+   "reason": "regex match",
+   "enabled": true
+  },
+  {
+   "x0": 572,
+   "y0": 180,
+   "x1": 810,
+   "y1": 203,
+   "category": "email",
+   "text": "julie.deprez@example.com",
+   "source": "rules",
+   "reason": "regex match",
+   "enabled": true
+  },
+  {
+   "x0": 512,
+   "y0": 208,
+   "x1": 662,
+   "y1": 230,
+   "category": "national_id",
+   "text": "85.07.30-033.28",
+   "source": "rules",
+   "reason": "regex match",
+   "enabled": true
+  },
+  {
+   "x0": 130,
+   "y0": 208,
+   "x1": 290,
+   "y1": 230,
+   "category": "phone",
+   "text": "+32 475 12 34 56",
+   "source": "rules",
+   "reason": "regex match",
+   "enabled": true
+  },
+  {
+   "x0": 512,
+   "y0": 208,
+   "x1": 662,
+   "y1": 230,
+   "category": "phone",
+   "text": "85.07.30-033.28",
+   "source": "rules",
+   "reason": "regex match",
+   "enabled": true
+  },
+  {
+   "x0": 280,
+   "y0": 293,
+   "x1": 482,
+   "y1": 314,
+   "category": "auth_token",
+   "text": "r7Yq2LmN0pXc44TzKb19",
+   "source": "rules",
+   "reason": "regex match",
+   "enabled": true
+  },
+  {
+   "x0": 280,
+   "y0": 293,
+   "x1": 482,
+   "y1": 314,
+   "category": "auth_token",
+   "text": "r7Yq2LmN0pXc44TzKb19",
+   "source": "rules",
+   "reason": "regex match",
+   "enabled": true
+  },
+  {
+   "x0": 138,
+   "y0": 293,
+   "x1": 660,
+   "y1": 314,
+   "category": "cookie",
+   "text": "refresh_token=r7Yq2LmN0pXc44TzKb19; HttpOnly; Secure",
+   "source": "rules",
+   "reason": "regex match",
+   "enabled": true
+  },
+  {
+   "x0": 21,
+   "y0": 14,
+   "x1": 381,
+   "y1": 34,
+   "category": "person_name",
+   "text": "POST/api/v1/account/update HTTP/1.1",
+   "source": "ai",
+   "reason": "exact",
+   "enabled": true
+  },
+  {
+   "x0": 21,
+   "y0": 42,
+   "x1": 301,
+   "y1": 63,
+   "category": "email",
+   "text": "Host: portal.example-bank.be",
+   "source": "ai",
+   "reason": "case",
+   "enabled": true
+  },
+  {
+   "x0": 171,
+   "y0": 69,
+   "x1": 921,
+   "y1": 92,
+   "category": "auth_token",
+   "text": "Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJqZGVwcmV6In0.Qm9ndXNTaWduYXR1cmUxMjM",
+   "source": "ai",
+   "reason": "wrong line",
+   "enabled": true
+  },
+  {
+   "x0": 99,
+   "y0": 96,
+   "x1": 660,
+   "y1": 118,
+   "category": "address",
+   "text": "SESSIONID=8f3a2c91d7e44b0a9c1e; csrftoken=Zx81LmQ02pAbR7",
+   "source": "ai",
+   "reason": "no spaces",
+   "enabled": true
+  },
+  {
+   "x0": 18,
+   "y0": 126,
+   "x1": 321,
+   "y1": 147,
+   "category": "other",
+   "text": "Content-Type: application/json",
+   "source": "ai",
+   "reason": "garbled (whole line: exact text not found)",
+   "enabled": true
+  },
+  {
+   "x0": 470,
+   "y0": 180,
+   "x1": 830,
+   "y1": 203,
+   "category": "person_name",
+   "text": "\"email\": \"julie.deprez@example.com\",",
+   "source": "ai",
+   "reason": "exact",
+   "enabled": true
+  },
+  {
+   "x0": 320,
+   "y0": 208,
+   "x1": 682,
+   "y1": 230,
+   "category": "email",
+   "text": "\"nationalNumber\": \"85.07.30-033.28\"}",
+   "source": "ai",
+   "reason": "case",
+   "enabled": true
+  },
+  {
+   "x0": 111,
+   "y0": 267,
+   "x1": 168,
+   "y1": 284,
+   "category": "auth_token",
+   "text": "200 0K",
+   "source": "ai",
+   "reason": "wrong line",
+   "enabled": true
+  },
+  {
+   "x0": 111,
+   "y0": 267,
+   "x1": 168,
+   "y1": 284,
+   "category": "auth_token",
+   "text": "200 0K",
+   "source": "ai",
+   "reason": "repeated value",
+   "enabled": true
+  },
+  {
+   "x0": 470,
+   "y0": 180,
+   "x1": 830,
+   "y1": 203,
+   "category": "person_name",
+   "text": "\"email\": \"julie.deprez@example.com\",",
+   "source": "ai",
+   "reason": "repeated value",
+   "enabled": true
+  },
+  {
+   "x0": 21,
+   "y0": 42,
+   "x1": 301,
+   "y1": 63,
+   "category": "email",
+   "text": "Host: portal.example-bank.be",
+   "source": "ai",
+   "reason": "repeated value",
+   "enabled": true
+  },
+  {
+   "x0": 320,
+   "y0": 208,
+   "x1": 682,
+   "y1": 230,
+   "category": "email",
+   "text": "\"nationalNumber\": \"85.07.30-033.28\"}",
+   "source": "ai",
+   "reason": "repeated value",
+   "enabled": true
+  },
+  {
+   "x0": 21,
+   "y0": 14,
+   "x1": 381,
+   "y1": 34,
+   "category": "person_name",
+   "text": "POST/api/v1/account/update HTTP/1.1",
+   "source": "ai",
+   "reason": "repeated value",
+   "enabled": true
+  },
+  {
+   "x0": 171,
+   "y0": 69,
+   "x1": 921,
+   "y1": 92,
+   "category": "auth_token",
+   "text": "Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJqZGVwcmV6In0.Qm9ndXNTaWduYXR1cmUxMjM",
+   "source": "ai",
+   "reason": "repeated value",
+   "enabled": true
+  },
+  {
+   "x0": 220,
+   "y0": 34,
+   "x1": 440,
+   "y1": 101,
+   "category": "face",
+   "text": "",
+   "source": "ai",
+   "reason": "region",
+   "enabled": true
+  },
+  {
+   "x0": 0,
+   "y0": 304,
+   "x1": 1045,
+   "y1": 338,
+   "category": "qr_code",
+   "text": "",
+   "source": "ai",
+   "reason": "clamped",
+   "enabled": true
+  }
+ ],
+ "final_boxes_padding4": [
+  {
+   "x0": 17,
+   "y0": 10,
+   "x1": 385,
+   "y1": 38,
+   "category": "person_name",
+   "text": "POST/api/v1/account/update HTTP/1.1",
+   "source": "ai",
+   "reason": "exact",
+   "enabled": true
+  },
+  {
+   "x0": 17,
+   "y0": 30,
+   "x1": 925,
+   "y1": 105,
+   "category": "face+email+auth_token",
+   "text": "Host: portal.example-bank.be | Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJqZGVwcmV6In0.Qm9ndXNTaWduYXR1cmUxMjM | eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJqZGVwcmV6In0.Qm9ndXNTaWduYXR1cmUxMjM",
+   "source": "ai+rules",
+   "reason": "region",
+   "enabled": true
+  },
+  {
+   "x0": 95,
+   "y0": 92,
+   "x1": 664,
+   "y1": 122,
+   "category": "cookie+address+auth_token",
+   "text": "SESSIONID=8f3a2c91d7e44b0a9c1e; csrftoken=Zx81LmQ02pAbR7 | 8f3a2c91d7e44b0a9c1e | Zx81LmQ02pAbR7",
+   "source": "rules+ai",
+   "reason": "regex match",
+   "enabled": true
+  },
+  {
+   "x0": 14,
+   "y0": 122,
+   "x1": 325,
+   "y1": 151,
+   "category": "other",
+   "text": "Content-Type: application/json",
+   "source": "ai",
+   "reason": "garbled (whole line: exact text not found)",
+   "enabled": true
+  },
+  {
+   "x0": 466,
+   "y0": 176,
+   "x1": 834,
+   "y1": 207,
+   "category": "person_name+email",
+   "text": "\"email\": \"julie.deprez@example.com\", | julie.deprez@example.com",
+   "source": "ai+rules",
+   "reason": "exact",
+   "enabled": true
+  },
+  {
+   "x0": 126,
+   "y0": 204,
+   "x1": 294,
+   "y1": 234,
+   "category": "phone",
+   "text": "+32 475 12 34 56",
+   "source": "rules",
+   "reason": "regex match",
+   "enabled": true
+  },
+  {
+   "x0": 316,
+   "y0": 204,
+   "x1": 686,
+   "y1": 234,
+   "category": "email+national_id+phone",
+   "text": "\"nationalNumber\": \"85.07.30-033.28\"} | 85.07.30-033.28",
+   "source": "ai+rules",
+   "reason": "case",
+   "enabled": true
+  },
+  {
+   "x0": 107,
+   "y0": 263,
+   "x1": 172,
+   "y1": 288,
+   "category": "auth_token",
+   "text": "200 0K",
+   "source": "ai",
+   "reason": "wrong line",
+   "enabled": true
+  },
+  {
+   "x0": 134,
+   "y0": 289,
+   "x1": 664,
+   "y1": 318,
+   "category": "cookie+auth_token",
+   "text": "refresh_token=r7Yq2LmN0pXc44TzKb19; HttpOnly; Secure | r7Yq2LmN0pXc44TzKb19",
+   "source": "rules",
+   "reason": "regex match",
+   "enabled": true
+  },
+  {
+   "x0": 0,
+   "y0": 300,
+   "x1": 1049,
+   "y1": 338,
+   "category": "qr_code",
+   "text": "",
+   "source": "ai",
+   "reason": "clamped",
+   "enabled": true
+  }
+ ]
+}

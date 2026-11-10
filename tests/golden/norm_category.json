@@ -1,0 +1,32 @@
+{
+ "cases": [
+  {
+   "input": "Email",
+   "output": "email"
+  },
+  {
+   "input": "person name",
+   "output": "person_name"
+  },
+  {
+   "input": "auth-token",
+   "output": "auth_token"
+  },
+  {
+   "input": "",
+   "output": "other"
+  },
+  {
+   "input": "  IP_Address ",
+   "output": "ip_address"
+  },
+  {
+   "input": "weird category",
+   "output": "weird_category"
+  },
+  {
+   "input": "QR-Code",
+   "output": "qr_code"
+  }
+ ]
+}

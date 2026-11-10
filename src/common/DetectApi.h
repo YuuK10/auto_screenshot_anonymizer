@@ -1,0 +1,94 @@
+#pragma once
+// Detection pipeline API (OCR + regex rules + Ollama) and redaction helpers.
+// Declared here, implemented by the detect module (src/detect, agent C).
+// FROZEN CONTRACT (M0): only the orchestrator changes this file.
+//
+// Functional spec: python/auto_anonymizer/detect.py, ocr.py, rules.py, redact.py,
+// providers/ollama.py. Behaviour must match the Python code (golden tests in tests/golden/).
+
+#include "AppSettings.h"
+#include "Models.h"
+
+#include <QImage>
+#include <QString>
+#include <QStringList>
+#include <QVector>
+
+#include <atomic>
+#include <functional>
+#include <memory>
+
+namespace aa {
+
+struct DetectOptions {
+    bool useOcr = true;    // false = pure AI boxes (python --no-ocr)
+    bool useRules = true;  // false = no regex safety net (python --no-rules)
+    bool useAi = true;     // false = OCR + rules only (python --no-ai)
+    QString host = QStringLiteral("http://localhost:11434");
+    QString model = QStringLiteral("gemma4:e4b");
+    bool think = true;
+    int timeoutSec = 600;
+    int maxSide = 1600;
+    // Categories kept in the prompt and in the results. Empty = all sensitiveCategories().
+    QStringList enabledCategories;
+    QVector<CustomRule> customRules;  // appended after the built-in rules
+};
+
+// Builds DetectOptions from the user settings (implemented in src/common).
+DetectOptions detectOptionsFrom(const AppSettings& settings);
+
+struct Detection {
+    QVector<Box> boxes;     // raw boxes, normalized, not padded, not merged (like python detect())
+    QVector<OcrLine> lines;
+    QString thinking;       // model thinking text, if any
+    QString raw;            // raw model answer
+    QStringList warnings;   // non-fatal problems (e.g. invalid JSON from the model)
+    QString error;          // fatal problem (e.g. Ollama unreachable, model missing); empty = OK
+    bool cancelled = false;
+};
+
+// Thread-safe cancellation flag, cheap to copy (shared state).
+class CancelToken {
+public:
+    CancelToken() : flag_(std::make_shared<std::atomic_bool>(false)) {}
+    void cancel() const { flag_->store(true); }
+    bool isCancelled() const { return flag_->load(); }
+
+private:
+    std::shared_ptr<std::atomic_bool> flag_;
+};
+
+enum class DetectStage { Ocr, Rules, Ai, Done };
+// Called from the worker thread. `message` is a short human-readable status line.
+using ProgressCallback = std::function<void(DetectStage stage, const QString& message)>;
+
+// Runs the full pipeline. Blocking: call it from a worker thread.
+// Checks `cancel` between stages and aborts the HTTP request when cancelled.
+Detection detect(const QImage& image, const DetectOptions& options, const CancelToken& cancel,
+                 const ProgressCallback& progress = {});
+
+// Pads every box by `padding` (clamped to the image) then merges duplicates
+// (python: merge_boxes([b.padded(padding, W, H) for b in boxes])).
+QVector<Box> finalizeBoxes(const QVector<Box>& boxes, int padding, int width, int height);
+
+// python redact.merge_boxes.
+QVector<Box> mergeBoxes(const QVector<Box>& boxes);
+
+// python redact._pixelate, in place. Used by the editor to render pixelate redactions.
+void pixelateRect(QImage& image, const QRect& rect, int pixelSize);
+
+// python redact.apply_redaction: returns a copy with every enabled box redacted.
+QImage applyRedaction(const QImage& image, const QVector<Box>& boxes, RedactionStyle style,
+                      int pixelSize, const QColor& boxColor);
+
+// Ollama: names of the installed models (GET /api/tags). Blocking; empty + error on failure.
+QStringList ollamaModels(const QString& host, QString* error = nullptr);
+
+// Hidden test CLI, called by main() when the first argument is "--detect-json":
+//   AutoAnonymizer.exe --detect-json <image> [--no-ai] [--no-rules] [--no-ocr]
+// Prints {"lines": [...], "boxes": [...], "warnings": [...], "error": "..."} as UTF-8 JSON on
+// stdout (line: id, text, x0, y0, x1, y1, words[]; box: x0, y0, x1, y1, category, text,
+// source, reason). Uses the settings file for host/model. Returns the process exit code.
+int runDetectJsonCli(const QStringList& args);
+
+}  // namespace aa

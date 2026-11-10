@@ -1,0 +1,64 @@
+{
+ "cases": [
+  {
+   "input": "{\"findings\": [], \"regions\": []}",
+   "ok": true,
+   "data": {
+    "findings": [],
+    "regions": []
+   }
+  },
+  {
+   "input": "```json\n{\"findings\": [{\"line_id\": 1, \"text\": \"x\", \"category\": \"email\"}]}\n```",
+   "ok": true,
+   "data": {
+    "findings": [
+     {
+      "line_id": 1,
+      "text": "x",
+      "category": "email"
+     }
+    ]
+   }
+  },
+  {
+   "input": "Here is the answer: {\"regions\": [{\"box_2d\": [1, 2, 3, 4], \"category\": \"face\"}]} done",
+   "ok": true,
+   "data": {
+    "regions": [
+     {
+      "box_2d": [
+       1,
+       2,
+       3,
+       4
+      ],
+      "category": "face"
+     }
+    ]
+   }
+  },
+  {
+   "input": "not json at all",
+   "ok": false
+  },
+  {
+   "input": "[1, 2, 3]",
+   "ok": false
+  },
+  {
+   "input": "  {\"a\": {\"b\": [1, {\"c\": \"}\"}]}}  ",
+   "ok": true,
+   "data": {
+    "a": {
+     "b": [
+      1,
+      {
+       "c": "}"
+      }
+     ]
+    }
+   }
+  }
+ ]
+}

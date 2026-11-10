@@ -1,0 +1,18 @@
+{
+  "name": "auto-anonymizer",
+  "version-string": "0.1.0",
+  "builtin-baseline": "19e7a138440f005fea23d92b19df87f8040e66c1",
+  "dependencies": [
+    {
+      "name": "qtbase",
+      "default-features": false,
+      "features": ["gui", "widgets", "network", "png", "jpeg", "concurrent", "testlib", "pcre2", "doubleconversion", "thread"]
+    },
+    {
+      "name": "opencv4",
+      "default-features": false,
+      "features": ["intrinsics"]
+    },
+    "clipper2"
+  ]
+}

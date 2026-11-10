@@ -1,0 +1,271 @@
+{
+ "cases": [
+  {
+   "input": [
+    {
+     "x0": 10,
+     "y0": 10,
+     "x1": 50,
+     "y1": 30,
+     "category": "email",
+     "text": "a@b.c",
+     "source": "rules",
+     "reason": "",
+     "enabled": true
+    },
+    {
+     "x0": 12,
+     "y0": 11,
+     "x1": 48,
+     "y1": 29,
+     "category": "email",
+     "text": "a@b.c",
+     "source": "ai",
+     "reason": "",
+     "enabled": true
+    }
+   ],
+   "output": [
+    {
+     "x0": 10,
+     "y0": 10,
+     "x1": 50,
+     "y1": 30,
+     "category": "email",
+     "text": "a@b.c",
+     "source": "rules+ai",
+     "reason": "",
+     "enabled": true
+    }
+   ]
+  },
+  {
+   "input": [
+    {
+     "x0": 10,
+     "y0": 10,
+     "x1": 50,
+     "y1": 30,
+     "category": "person_name",
+     "text": "John",
+     "source": "ai",
+     "reason": "",
+     "enabled": true
+    },
+    {
+     "x0": 45,
+     "y0": 12,
+     "x1": 90,
+     "y1": 31,
+     "category": "person_name",
+     "text": "Smith",
+     "source": "ai",
+     "reason": "",
+     "enabled": true
+    }
+   ],
+   "output": [
+    {
+     "x0": 10,
+     "y0": 10,
+     "x1": 90,
+     "y1": 31,
+     "category": "person_name",
+     "text": "John | Smith",
+     "source": "ai",
+     "reason": "",
+     "enabled": true
+    }
+   ]
+  },
+  {
+   "input": [
+    {
+     "x0": 10,
+     "y0": 10,
+     "x1": 50,
+     "y1": 30,
+     "category": "phone",
+     "text": "1",
+     "source": "ai",
+     "reason": "",
+     "enabled": true
+    },
+    {
+     "x0": 10,
+     "y0": 28,
+     "x1": 50,
+     "y1": 48,
+     "category": "phone",
+     "text": "2",
+     "source": "ai",
+     "reason": "",
+     "enabled": true
+    }
+   ],
+   "output": [
+    {
+     "x0": 10,
+     "y0": 10,
+     "x1": 50,
+     "y1": 30,
+     "category": "phone",
+     "text": "1",
+     "source": "ai",
+     "reason": "",
+     "enabled": true
+    },
+    {
+     "x0": 10,
+     "y0": 28,
+     "x1": 50,
+     "y1": 48,
+     "category": "phone",
+     "text": "2",
+     "source": "ai",
+     "reason": "",
+     "enabled": true
+    }
+   ]
+  },
+  {
+   "input": [
+    {
+     "x0": 0,
+     "y0": 0,
+     "x1": 10,
+     "y1": 10,
+     "category": "other",
+     "text": "",
+     "source": "ai",
+     "reason": "",
+     "enabled": true
+    },
+    {
+     "x0": 20,
+     "y0": 20,
+     "x1": 30,
+     "y1": 30,
+     "category": "other",
+     "text": "",
+     "source": "ai",
+     "reason": "",
+     "enabled": true
+    }
+   ],
+   "output": [
+    {
+     "x0": 0,
+     "y0": 0,
+     "x1": 10,
+     "y1": 10,
+     "category": "other",
+     "text": "",
+     "source": "ai",
+     "reason": "",
+     "enabled": true
+    },
+    {
+     "x0": 20,
+     "y0": 20,
+     "x1": 30,
+     "y1": 30,
+     "category": "other",
+     "text": "",
+     "source": "ai",
+     "reason": "",
+     "enabled": true
+    }
+   ]
+  },
+  {
+   "input": [
+    {
+     "x0": 100,
+     "y0": 5,
+     "x1": 200,
+     "y1": 25,
+     "category": "cookie",
+     "text": "a=b",
+     "source": "rules",
+     "reason": "",
+     "enabled": true
+    },
+    {
+     "x0": 0,
+     "y0": 0,
+     "x1": 400,
+     "y1": 30,
+     "category": "cookie",
+     "text": "Cookie: a=b",
+     "source": "ai",
+     "reason": "",
+     "enabled": true
+    },
+    {
+     "x0": 150,
+     "y0": 6,
+     "x1": 250,
+     "y1": 24,
+     "category": "auth_token",
+     "text": "tok",
+     "source": "ai",
+     "reason": "",
+     "enabled": false
+    }
+   ],
+   "output": [
+    {
+     "x0": 0,
+     "y0": 0,
+     "x1": 400,
+     "y1": 30,
+     "category": "cookie+auth_token",
+     "text": "Cookie: a=b | a=b | tok",
+     "source": "ai+rules",
+     "reason": "",
+     "enabled": true
+    }
+   ]
+  },
+  {
+   "input": [
+    {
+     "x0": 5.4,
+     "y0": 5.5,
+     "x1": 20.5,
+     "y1": 15.5,
+     "category": "other",
+     "text": "",
+     "source": "ai",
+     "reason": "",
+     "enabled": true
+    },
+    {
+     "x0": 6,
+     "y0": 6,
+     "x1": 19,
+     "y1": 15,
+     "category": "other",
+     "text": "",
+     "source": "ai",
+     "reason": "",
+     "enabled": true
+    }
+   ],
+   "output": [
+    {
+     "x0": 5,
+     "y0": 6,
+     "x1": 20,
+     "y1": 16,
+     "category": "other",
+     "text": "",
+     "source": "ai",
+     "reason": "",
+     "enabled": true
+    }
+   ]
+  }
+ ]
+}

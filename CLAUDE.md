@@ -74,11 +74,11 @@ answers.
 
 ### Token economy (caveman)
 
-- Every agent brief starts with the line `/caveman ultra`. The agent then uses the strongest
-  caveman level for its chat output and its final report.
-- Before the first parallel phase, check once that `/caveman ultra` works inside a subagent
-  (the `ultracave` skill must be available). If it does not, replace that line with `/caveman`
-  in the brief template below and note it in §10.
+- Every agent brief starts with the line `/caveman`. The agent then uses caveman style for its
+  chat output and its final report.
+- `/caveman ultra` (strongest level) was tested on 2026-11-10: the `ultracave` skill is NOT
+  available to subagents, so briefs use `/caveman`. If `ultracave` becomes available later,
+  switch the first line of the briefs to `/caveman ultra`.
 - Do not use `wenyan` (classical Chinese). It costs precision on English code names and errors,
   and the user requires unchanged output quality.
 - Caveman applies to chat and reports only. Code, code comments, docs, commit messages, test
@@ -92,8 +92,9 @@ answers.
 ### File ownership per phase
 
 Shared files are owned by the orchestrator only: root `CMakeLists.txt`, `CMakePresets.json`,
-`vcpkg.json`, `src/app/**`, `src/common/**` (shared contracts), `python/make_golden.py`,
-`tests/golden/**`, `docs/**`, `CLAUDE.md`.
+`vcpkg.json`, `triplets/**`, `resources/app.*`, `src/app/**`, `src/common/**` (shared
+contracts), `tools/**` (dev build script), `tests/CMakeLists.txt`, `tests/test_common.cpp`,
+`python/make_golden.py`, `tests/golden/**`, `docs/**`, `CLAUDE.md`, `.gitignore`.
 Each module has its own `src/<module>/CMakeLists.txt`, owned by that module's agent. The root
 `CMakeLists.txt` already calls `add_subdirectory` for every module (prepared in M0).
 
@@ -103,8 +104,8 @@ Each module has its own `src/<module>/CMakeLists.txt`, owned by that module's ag
 | M1 / M2 / M3 in parallel | Agent A: capture | `src/capture/**`, `tests/capture/**` |
 | | Agent B: editor | `src/editor/**`, `tests/editor/**` |
 | | Agent C: detection port | `src/detect/**`, `tests/detect/**`, `resources/models/**`, `python/compare_detection.py` |
-| M4 + M5 in parallel | Agent D: integration (M4) | `src/editor/analysis/**`, `src/detect/AnalysisWorker.*` |
-| | Agent E: settings + release (M5) | `src/settings/**`, `scripts/**` |
+| M4 + M5 in parallel | Agent D: integration (M4) | `src/editor/analysis/**`, `src/detect/AnalysisWorker.*`, `tests/editor/analysis/**` |
+| | Agent E: settings + release (M5) | `src/settings/**`, `tests/settings/**`, `scripts/**` |
 | Verification | Orchestrator | Full build, `ctest`, parity script, E2E checklist. |
 
 Size each work package so one agent run can finish it. Split a large package into ordered steps
@@ -142,7 +143,10 @@ The C++ tests in `tests/detect/` load these files and compare. Agent C's accepta
 
 Each brief is self-contained, so the agent does not need to explore:
 
-1. `/caveman ultra`
+The briefs for M1–M5 are already written in `docs/briefs/` (M0). Every agent prompt = the
+brief file + the shared rules in `docs/briefs/_common.md`. A new brief follows this template:
+
+1. `/caveman`
 2. Goal: one sentence, plus the `docs/PLAN.md` sections to read (only those).
 3. Branch / worktree to start from (for a restart: the branch of the interrupted run).
 4. Owned files (exact globs) and files it must not touch.
@@ -161,7 +165,11 @@ Each brief is self-contained, so the agent does not need to explore:
   fix the cache setup.
 - Run any command expected to last more than 2 minutes in the background (`run_in_background`),
   and do other work meanwhile (e.g. write contracts while Qt builds).
-- Build with output sent to a log file, and show only errors:
+- Normal way to build and test: `powershell -ExecutionPolicy Bypass -File tools/build.ps1
+  [-Preset default|release] [-Target <t>] [-Test <ctest regex>] [-Reconfigure]`. It loads the
+  MSVC environment, writes full logs to `build/<preset>-*.log` and prints only errors.
+  Dependencies are release-only (triplet `x64-windows-static-release`): never build `Debug`.
+- Manual equivalent, output sent to a log file showing only errors:
   `cmake --build build *> build.log; Select-String -Path build.log -Pattern 'error' | Select-Object -First 20`
   (PowerShell), or `cmake --build build > build.log 2>&1; grep -m 20 -i error build.log` (Git Bash).
 - Run tests with `ctest --test-dir build -R <pattern> --output-on-failure`, never the full verbose log.

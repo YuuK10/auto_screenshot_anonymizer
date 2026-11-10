@@ -1,0 +1,169 @@
+#include "TrayApp.h"
+
+#include "Autostart.h"
+#include "EditorApi.h"
+#include "SettingsApi.h"
+
+#include <QApplication>
+#include <QClipboard>
+#include <QDateTime>
+#include <QFileDialog>
+#include <QFileInfo>
+#include <QIcon>
+#include <QImageReader>
+#include <QMenu>
+#include <QMessageBox>
+#include <QPainter>
+#include <QSystemTrayIcon>
+
+namespace aa {
+
+QIcon makeAppIcon() {
+    QIcon icon;
+    for (int size : {16, 20, 24, 32, 48, 64, 256}) {
+        QPixmap pm(size, size);
+        pm.fill(Qt::transparent);
+        QPainter p(&pm);
+        p.setRenderHint(QPainter::Antialiasing);
+        const qreal m = size * 0.06;
+        const QRectF r(m, m, size - 2 * m, size - 2 * m);
+        // Camera-frame corners.
+        p.setPen(QPen(QColor(0x1e, 0x88, 0xe5), qMax(1.5, size * 0.09), Qt::SolidLine, Qt::RoundCap));
+        const qreal c = r.width() * 0.3;
+        p.drawLine(r.topLeft(), r.topLeft() + QPointF(c, 0));
+        p.drawLine(r.topLeft(), r.topLeft() + QPointF(0, c));
+        p.drawLine(r.topRight(), r.topRight() - QPointF(c, 0));
+        p.drawLine(r.topRight(), r.topRight() + QPointF(0, c));
+        p.drawLine(r.bottomLeft(), r.bottomLeft() + QPointF(c, 0));
+        p.drawLine(r.bottomLeft(), r.bottomLeft() - QPointF(0, c));
+        p.drawLine(r.bottomRight(), r.bottomRight() - QPointF(c, 0));
+        p.drawLine(r.bottomRight(), r.bottomRight() - QPointF(0, c));
+        // Pixelated block in the middle (redaction).
+        const qreal cell = r.width() * 0.18;
+        const QPointF o = r.center() - QPointF(cell * 1.5, cell);
+        const QColor shades[] = {QColor(0x37, 0x47, 0x4f), QColor(0x60, 0x7d, 0x8b),
+                                 QColor(0x90, 0xa4, 0xae)};
+        for (int y = 0; y < 2; ++y)
+            for (int x = 0; x < 3; ++x)
+                p.fillRect(QRectF(o + QPointF(x * cell, y * cell), QSizeF(cell, cell)),
+                           shades[(x + y) % 3]);
+        p.end();
+        icon.addPixmap(pm);
+    }
+    return icon;
+}
+
+TrayApp::TrayApp(QObject* parent) : QObject(parent), settings_(AppSettings::load()) {}
+
+TrayApp::~TrayApp() { uninstallHotkeys(); }
+
+bool TrayApp::start() {
+    if (!QSystemTrayIcon::isSystemTrayAvailable()) {
+        QMessageBox::critical(nullptr, QStringLiteral("AutoAnonymizer"),
+                              QStringLiteral("No system tray available."));
+        return false;
+    }
+
+    menu_ = new QMenu;
+    menu_->addAction(QStringLiteral("Capture region"), this, [this] { capture(CaptureMode::Region); });
+    menu_->addAction(QStringLiteral("Capture full screen"), this, [this] { capture(CaptureMode::FullScreen); });
+    menu_->addAction(QStringLiteral("Capture all monitors"), this, [this] { capture(CaptureMode::AllMonitors); });
+    menu_->addSeparator();
+    menu_->addAction(QStringLiteral("Open image..."), this, &TrayApp::openImageFile);
+    menu_->addAction(QStringLiteral("Edit image from clipboard"), this, &TrayApp::editClipboardImage);
+    menu_->addSeparator();
+    menu_->addAction(QStringLiteral("Settings..."), this, &TrayApp::showSettings);
+    menu_->addSeparator();
+    menu_->addAction(QStringLiteral("Exit"), this, &TrayApp::exitApp);
+
+    tray_ = new QSystemTrayIcon(makeAppIcon(), this);
+    tray_->setToolTip(QStringLiteral("AutoAnonymizer"));
+    tray_->setContextMenu(menu_);
+    connect(tray_, &QSystemTrayIcon::activated, this, [this](QSystemTrayIcon::ActivationReason r) {
+        if (r == QSystemTrayIcon::DoubleClick || r == QSystemTrayIcon::Trigger) capture(CaptureMode::Region);
+    });
+    tray_->show();
+
+    applyHotkeys();
+    setStartWithWindows(settings_.startWithWindows);
+
+    if (!settings_.firstRunDone) {
+        tray_->showMessage(QStringLiteral("AutoAnonymizer is running"),
+                           QStringLiteral("Press PrintScreen to capture a region. The app takes over the "
+                                          "PrintScreen key while it runs. Right-click this icon for more."),
+                           QSystemTrayIcon::Information, 10000);
+        settings_.firstRunDone = true;
+        settings_.save();
+    }
+    return true;
+}
+
+void TrayApp::applyHotkeys() {
+    QString error;
+    const HotkeyBindings b{settings_.hotkeyRegion, settings_.hotkeyFullScreen, settings_.hotkeyAllMonitors};
+    if (!installHotkeys(b, [this](CaptureMode m) { capture(m); }, &error) && tray_)
+        tray_->showMessage(QStringLiteral("Hotkeys unavailable"), error, QSystemTrayIcon::Warning, 8000);
+}
+
+void TrayApp::capture(CaptureMode mode) {
+    startCapture(mode, CaptureOptions{settings_.showMagnifier},
+                 [this](const QImage& img) { onCaptured(img); });
+}
+
+void TrayApp::onCaptured(const QImage& image) {
+    if (image.isNull()) return;
+    EditorOptions opt;
+    opt.title = QDateTime::currentDateTime().toString(QStringLiteral("yyyy-MM-dd HH:mm:ss"));
+    opt.autoAnalyze = settings_.autoAnalyzeAfterCapture;
+    openEditor(image, opt);
+}
+
+void TrayApp::openImageFile() {
+    QStringList filters;
+    for (const QByteArray& f : QImageReader::supportedImageFormats()) filters << "*." + QString::fromLatin1(f);
+    const QString path = QFileDialog::getOpenFileName(
+        nullptr, QStringLiteral("Open image"), QString(),
+        QStringLiteral("Images (%1);;All files (*)").arg(filters.join(' ')));
+    if (path.isEmpty()) return;
+    QImageReader reader(path);
+    reader.setAutoTransform(true);
+    const QImage img = reader.read();
+    if (img.isNull()) {
+        QMessageBox::warning(nullptr, QStringLiteral("Open image"),
+                             QStringLiteral("Cannot read %1: %2").arg(path, reader.errorString()));
+        return;
+    }
+    openEditor(img, EditorOptions{QFileInfo(path).fileName(), false});
+}
+
+void TrayApp::editClipboardImage() {
+    const QImage img = QApplication::clipboard()->image();
+    if (img.isNull()) {
+        tray_->showMessage(QStringLiteral("Clipboard"), QStringLiteral("The clipboard contains no image."),
+                           QSystemTrayIcon::Information, 4000);
+        return;
+    }
+    openEditor(img, EditorOptions{QStringLiteral("clipboard"), false});
+}
+
+void TrayApp::showSettings() {
+    AppSettings s = settings_;
+    if (!openSettingsDialog(nullptr, s)) return;
+    settings_ = s;
+    applyHotkeys();
+    setStartWithWindows(settings_.startWithWindows);
+}
+
+void TrayApp::showAlreadyRunning() {
+    if (tray_)
+        tray_->showMessage(QStringLiteral("AutoAnonymizer"), QStringLiteral("Already running in the tray."),
+                           QSystemTrayIcon::Information, 3000);
+}
+
+void TrayApp::exitApp() {
+    uninstallHotkeys();
+    if (tray_) tray_->hide();
+    QApplication::quit();
+}
+
+}  // namespace aa

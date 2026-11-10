@@ -1,0 +1,123 @@
+{
+ "note": "spans are Python str indices",
+ "cases": [
+  {
+   "line": "Name: John Smith",
+   "needle": "John Smith",
+   "spans": [
+    [
+     6,
+     16
+    ]
+   ]
+  },
+  {
+   "line": "Name: John Smith",
+   "needle": "john smith",
+   "spans": [
+    [
+     6,
+     16
+    ]
+   ]
+  },
+  {
+   "line": "ID john and JOHN and John",
+   "needle": "john",
+   "spans": [
+    [
+     3,
+     7
+    ],
+    [
+     12,
+     16
+    ],
+    [
+     21,
+     25
+    ]
+   ]
+  },
+  {
+   "line": "Token: ab cd ef 12",
+   "needle": "abcdef12",
+   "spans": [
+    [
+     7,
+     18
+    ]
+   ]
+  },
+  {
+   "line": "Token: abcdef12",
+   "needle": "ab cd ef 12",
+   "spans": [
+    [
+     7,
+     15
+    ]
+   ]
+  },
+  {
+   "line": "Email: jon.smiht@example.com",
+   "needle": "jon.smith@example.com",
+   "spans": [
+    [
+     7,
+     28
+    ]
+   ]
+  },
+  {
+   "line": "Address: Rue de la Loi 16, 1000 Bruxelles",
+   "needle": "Rue de la Loi 16 1000 Bruxelles",
+   "spans": [
+    [
+     9,
+     41
+    ]
+   ]
+  },
+  {
+   "line": "Completely different text",
+   "needle": "zzzz qqqq",
+   "spans": []
+  },
+  {
+   "line": "abc",
+   "needle": "",
+   "spans": []
+  },
+  {
+   "line": "Cookie: SESSIONID=abc; x=y",
+   "needle": "SESSIONID=abc; x=y",
+   "spans": [
+    [
+     8,
+     26
+    ]
+   ]
+  },
+  {
+   "line": "Phone +32 470 12 34 56",
+   "needle": "+32470123456",
+   "spans": [
+    [
+     6,
+     22
+    ]
+   ]
+  },
+  {
+   "line": "Élodie Dupré, née le 01/02/1990",
+   "needle": "élodie dupré",
+   "spans": [
+    [
+     0,
+     12
+    ]
+   ]
+  }
+ ]
+}
