@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 // Settings dialog (tabs: General, Hotkeys, Output, Editor, Detection). Implements the dialog
 // behind SettingsApi.h. It edits a copy of AppSettings; values() returns the edited copy.
 
@@ -7,6 +7,11 @@
 #include <QColor>
 #include <QDateTime>
 #include <QDialog>
+#include <QHash>
+#include <QPointer>
+#include <QSet>
+
+class QThread;
 
 class QCheckBox;
 class QComboBox;
@@ -21,9 +26,22 @@ class QTableWidget;
 namespace aa::settings {
 
 class HotkeyEdit;
+class SettingsDialog;
+
+// Background Ollama model-list requests (internal, see SettingsDialog.cpp).
+struct ModelFetch {
+    static void start(SettingsDialog* dialog, int request, const QString& host);
+    static QHash<quint64, QPointer<SettingsDialog>>& dialogs();
+    static QSet<QThread*>& threads();
+};
 
 // File name shown by the Output tab preview: pattern expanded at `time` + "." + format.
 QString previewFileName(const QString& pattern, const QString& format, const QDateTime& time);
+
+// Checks an enabled hotkey (non-empty QKeySequence portable text) with the capture module's
+// parser. Returns an empty string when valid. A key without modifier is only allowed for
+// PrintScreen and F1-F24, because the capture hook swallows it system-wide.
+QString hotkeyError(const QString& text);
 
 // Checks a custom rule. Returns an empty string when valid, otherwise a short error message
 // (invalid pattern, or `group` larger than the number of capture groups).
@@ -43,9 +61,11 @@ public:
 public slots:
     // Validates first: on error, shows it, selects the tab and stays open.
     void accept() override;
+    void done(int result) override;
     void refreshModels();
 
 private:
+    friend struct ModelFetch;
     QWidget* buildGeneralTab();
     QWidget* buildHotkeysTab();
     QWidget* buildOutputTab();

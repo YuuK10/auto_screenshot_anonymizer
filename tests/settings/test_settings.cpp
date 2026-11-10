@@ -160,6 +160,39 @@ private slots:
         QVERIFY(!preview->text().contains(QLatin1Char('{')));
     }
 
+    void hotkeyValidation() {
+        QVERIFY(hotkeyError(QStringLiteral("Print")).isEmpty());
+        QVERIFY(hotkeyError(QStringLiteral("F9")).isEmpty());
+        QVERIFY(hotkeyError(QStringLiteral("F24")).isEmpty());
+        QVERIFY(hotkeyError(QStringLiteral("Shift+A")).isEmpty());
+        QVERIFY(hotkeyError(QStringLiteral("Meta+Print")).isEmpty());
+        QVERIFY(!hotkeyError(QStringLiteral("A")).isEmpty());       // bare letter: no modifier
+        QVERIFY(!hotkeyError(QStringLiteral("Space")).isEmpty());
+        QVERIFY(!hotkeyError(QStringLiteral("Ctrl+A,B")).isEmpty());  // not a single key
+
+        AppSettings in = nonDefaultSettings();
+        in.hotkeyAllMonitors = QStringLiteral("A");
+        SettingsDialog dialog(in, nullptr, false);
+        QVERIFY(dialog.validationError().contains(QStringLiteral("modifier")));
+        dialog.accept();
+        QCOMPARE(dialog.result(), int(QDialog::Rejected));
+    }
+
+    void hotkeyEditOutputParses() {
+        HotkeyEdit edit;
+        const QList<QPair<Qt::Key, Qt::KeyboardModifiers>> keys = {
+            {Qt::Key_Print, Qt::NoModifier},
+            {Qt::Key_Print, Qt::ControlModifier | Qt::ShiftModifier},
+            {Qt::Key_F5, Qt::AltModifier},
+            {Qt::Key_S, Qt::ControlModifier | Qt::AltModifier},
+            {Qt::Key_Print, Qt::MetaModifier}};
+        for (const auto& [key, mods] : keys) {
+            edit.recordKey(key, mods);
+            QVERIFY2(!edit.sequence().isEmpty(), "no sequence recorded");
+            QVERIFY2(hotkeyError(edit.sequence()).isEmpty(), qPrintable(edit.sequence()));
+        }
+    }
+
     void hotkeyEditRecordsPrintScreen() {
         HotkeyEdit edit;
         // Windows delivers PrintScreen as a key release only.

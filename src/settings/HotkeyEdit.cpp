@@ -1,4 +1,4 @@
-#include "HotkeyEdit.h"
+﻿#include "HotkeyEdit.h"
 
 #include <QKeyEvent>
 #include <QKeySequence>
@@ -119,6 +119,11 @@ void HotkeyEdit::focusOutEvent(QFocusEvent* event) {
     removeHook();
     showSequence();
     QLineEdit::focusOutEvent(event);
+}
+
+void HotkeyEdit::hideEvent(QHideEvent* event) {
+    removeHook();
+    QLineEdit::hideEvent(event);
 }
 
 void HotkeyEdit::installHook() {

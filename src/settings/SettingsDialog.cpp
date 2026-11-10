@@ -3,6 +3,7 @@
 #include "DetectApi.h"
 #include "EditorOutput.h"
 #include "HotkeyEdit.h"
+#include "HotkeyMatcher.h"
 #include "SettingsApi.h"
 
 #include <QCheckBox>
@@ -10,7 +11,11 @@
 #include <QComboBox>
 #include <QCoreApplication>
 #include <QDir>
+#include <QDeadlineTimer>
 #include <QDialogButtonBox>
+#include <QHash>
+#include <QMutex>
+#include <QSet>
 #include <QFileDialog>
 #include <QFontDatabase>
 #include <QFormLayout>
@@ -31,6 +36,10 @@
 #include <QUrl>
 #include <QVBoxLayout>
 
+#include <optional>
+
+#include <windows.h>
+
 namespace aa::settings {
 
 namespace {
@@ -50,6 +59,19 @@ QStringList ruleCategories() {
 
 QString previewFileName(const QString& pattern, const QString& format, const QDateTime& time) {
     return editor::expandFilenamePattern(pattern, time) + QLatin1Char('.') + format;
+}
+
+QString hotkeyError(const QString& text) {
+    QString parseError;
+    const std::optional<capture::Hotkey> key = capture::parseHotkey(text, &parseError);
+    if (!key) return parseError.isEmpty() ? QStringLiteral("not a valid key combination") : parseError;
+    // The capture hook swallows the key system-wide: a bare letter would stop working everywhere.
+    const bool standalone = key->vk == VK_SNAPSHOT || (key->vk >= VK_F1 && key->vk <= VK_F24);
+    if (key->modifiers == capture::ModNone && !standalone)
+        return QStringLiteral("%1 needs a modifier (Ctrl, Alt, Shift or Win); only PrintScreen and F1-F24 "
+                              "may be used alone")
+            .arg(text);
+    return {};
 }
 
 QString customRuleError(const CustomRule& rule) {
@@ -408,7 +430,9 @@ QVector<CustomRule> SettingsDialog::rules() const {
     QVector<CustomRule> out;
     for (int row = 0; row < rules_->rowCount(); ++row) {
         const CustomRule r = ruleAt(row);
-        if (!r.pattern.isEmpty()) out.append(r);  // empty rows are dropped
+        // A row with an empty pattern is an unfinished "Add": it is dropped on purpose (not an
+        // error), so the user can leave a blank row without blocking OK.
+        if (!r.pattern.isEmpty()) out.append(r);
     }
     return out;
 }
@@ -479,19 +503,71 @@ void SettingsDialog::refreshModels() {
     const QString host = host_->text().trimmed();
     refreshModels_->setEnabled(false);
     modelStatus_->setText(QStringLiteral("Loading the model list..."));
-    QPointer<SettingsDialog> self(this);
-    // Parentless thread: it may outlive the dialog; results are dropped if the dialog is gone.
-    QThread* thread = QThread::create([self, request, host] {
+    ModelFetch::start(this, request, host);
+}
+
+// Background GET /api/tags. The worker thread never touches the dialog: it posts its result to
+// the application object, and the GUI thread looks the dialog up by id (gone = result dropped).
+// ollamaModels() has its own 10 s transfer timeout but no cancellation, so at application quit
+// the running workers are interrupted and waited for with a bound; one still blocked after that
+// is left to the process exit and its result is never posted (the quitting flag is checked under
+// the mutex).
+namespace {
+QMutex g_fetchMutex;
+bool g_quitting = false;
+}  // namespace
+
+QHash<quint64, QPointer<SettingsDialog>>& ModelFetch::dialogs() {
+    static QHash<quint64, QPointer<SettingsDialog>> map;
+    return map;
+}
+
+QSet<QThread*>& ModelFetch::threads() {
+    static QSet<QThread*> set;
+    return set;
+}
+
+void ModelFetch::start(SettingsDialog* dialog, int request, const QString& host) {
+    QCoreApplication* app = QCoreApplication::instance();
+    if (!app) return;
+    static bool hooked = false;
+    if (!hooked) {
+        hooked = true;
+        QObject::connect(app, &QCoreApplication::aboutToQuit, app, [] {
+            {
+                const QMutexLocker lock(&g_fetchMutex);
+                g_quitting = true;
+            }
+            for (QThread* t : std::as_const(threads())) {
+                t->requestInterruption();
+                t->wait(QDeadlineTimer(2000));
+            }
+        });
+    }
+    static quint64 nextId = 0;
+    const quint64 id = ++nextId;
+    dialogs().insert(id, dialog);
+
+    QThread* thread = QThread::create([id, request, host] {
         QString error;
         const QStringList models = ollamaModels(host, &error);
+        if (QThread::currentThread()->isInterruptionRequested()) return;
+        const QMutexLocker lock(&g_fetchMutex);
+        QCoreApplication* app = QCoreApplication::instance();
+        if (g_quitting || !app) return;
         QMetaObject::invokeMethod(
-            qApp,
-            [self, request, models, error] {
-                if (self && self->modelRequest_ == request) self->setModels(models, error);
+            app,
+            [id, request, models, error] {
+                const QPointer<SettingsDialog> target = dialogs().take(id);
+                if (target && target->modelRequest_ == request) target->setModels(models, error);
             },
             Qt::QueuedConnection);
     });
-    connect(thread, &QThread::finished, thread, &QObject::deleteLater);
+    threads().insert(thread);
+    QObject::connect(thread, &QThread::finished, app, [thread] {
+        threads().remove(thread);
+        thread->deleteLater();
+    });
     thread->start();
 }
 
@@ -565,6 +641,11 @@ Problem findProblem(const AppSettings& s) {
     const QList<QPair<QString, QString>> keys = {{QStringLiteral("Region"), s.hotkeyRegion},
                                                  {QStringLiteral("Full screen"), s.hotkeyFullScreen},
                                                  {QStringLiteral("All monitors"), s.hotkeyAllMonitors}};
+    for (const auto& [label, text] : keys) {
+        if (text.isEmpty()) continue;  // disabled
+        const QString err = hotkeyError(text);
+        if (!err.isEmpty()) return {QStringLiteral("Hotkey \"%1\": %2").arg(label, err), HotkeysTab};
+    }
     for (int a = 0; a < keys.size(); ++a)
         for (int b = a + 1; b < keys.size(); ++b)
             if (!keys[a].second.isEmpty() && keys[a].second == keys[b].second)
@@ -605,6 +686,12 @@ void SettingsDialog::accept() {
     }
     errorLabel_->hide();
     QDialog::accept();
+}
+
+void SettingsDialog::done(int result) {
+    // Remove the hotkey fields' keyboard hook even if a field still has focus.
+    for (HotkeyEdit* edit : {hotkeyRegion_, hotkeyFullScreen_, hotkeyAllMonitors_}) edit->removeHook();
+    QDialog::done(result);
 }
 
 }  // namespace aa::settings

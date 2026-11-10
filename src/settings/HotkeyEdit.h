@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 // Key-capture field for a global hotkey.
 //
 // QKeySequenceEdit cannot record PrintScreen on Windows: the system sends no WM_KEYDOWN for
@@ -26,6 +26,9 @@ public:
     // Records a key with modifiers (Qt::Key | Qt::KeyboardModifiers). Public for the hook and tests.
     void recordKey(int key, Qt::KeyboardModifiers modifiers);
 
+    // Removes the keyboard hook if this field owns it (focus out, hide, dialog closed).
+    void removeHook();
+
 signals:
     void sequenceChanged(const QString& portableText);
 
@@ -34,10 +37,10 @@ protected:
     void keyReleaseEvent(QKeyEvent* event) override;
     void focusInEvent(QFocusEvent* event) override;
     void focusOutEvent(QFocusEvent* event) override;
+    void hideEvent(QHideEvent* event) override;
 
 private:
     void installHook();
-    void removeHook();
     void showSequence();
 
     QString sequence_;
