@@ -14,11 +14,4 @@ void startCapture(CaptureMode, const CaptureOptions&, std::function<void(const Q
     });
 }
 
-bool installHotkeys(const HotkeyBindings&, std::function<void(CaptureMode)>, QString* error) {
-    if (error) *error = QStringLiteral("Hotkeys not implemented yet (M0 stub).");
-    return false;
-}
-
-void uninstallHotkeys() {}
-
 }  // namespace aa
