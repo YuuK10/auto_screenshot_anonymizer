@@ -2,6 +2,8 @@
 add_library(aa_capture STATIC
     HotkeyMatcher.h HotkeyMatcher.cpp
     KeyboardHook.cpp
+    ScreenGrabber.h ScreenGrabber.cpp
+    WindowList.h WindowList.cpp
     CaptureStub.cpp
 )
 target_include_directories(aa_capture PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
