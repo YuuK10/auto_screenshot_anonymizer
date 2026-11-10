@@ -86,8 +86,10 @@ answers.
 
 - Start every agent **fresh** with a self-contained brief. Never use `subagent_type: "fork"`:
   a fork copies the whole orchestrator conversation into the agent.
-- `isolation: "worktree"` creates the agent worktree from `main` (`d79353f`), NOT from the
-  feature branch. Every agent prompt must therefore start (after `/caveman`) with:
+- `isolation: "worktree"` creates the agent worktree from the local `main` branch, NOT from the
+  feature branch (`main` was fast-forwarded to the verified app on 2026-11-11, see `docs/PLAN.md`
+  §10; it may still lag behind later feature work). Every agent prompt must therefore start
+  (after `/caveman`) with:
   "First, in your worktree, run `git merge --ff-only <feature-branch tip commit>`."
 - Save each brief to `docs/briefs/<package-id>.md` (e.g. `docs/briefs/M3-detect.md`) **before**
   starting the agent, and pass its content as the prompt. A saved brief lets a work package be
