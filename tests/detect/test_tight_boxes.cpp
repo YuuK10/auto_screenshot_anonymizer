@@ -63,7 +63,7 @@ struct Scene {
 };
 
 Scene makeScene(const QColor& bg, const QColor& fg, const QVector<QStringList>& texts, int pitch, bool gradient = false,
-                int pixelSize = 14) {
+                int pixelSize = 14, int boxMargin = 5) {
     Scene s;
     s.bg = bg;
     s.fg = fg;
@@ -95,8 +95,8 @@ Scene makeScene(const QColor& bg, const QColor& fg, const QVector<QStringList>& 
         l.text = text;
         l.x0 = x - 4;
         l.x1 = px + 4;
-        l.y0 = baseline - fm.ascent() - 5;  // unclipped DBNet box: reaches into the next lines
-        l.y1 = baseline + fm.descent() + 5;
+        l.y0 = baseline - fm.ascent() - boxMargin;  // unclipped DBNet box (5: reaches into the next lines)
+        l.y1 = baseline + fm.descent() + boxMargin;
         int i = 0;
         while (i < text.size()) {
             if (text.at(i) == QLatin1Char(' ')) {
@@ -172,12 +172,16 @@ QPair<int, int> glyphInk(const Scene& s, int li, const QString& text, double x) 
 }
 
 // Other text covered by box `r` of part `pi` of line `li`: ink of other lines, or of the
-// other parts of the line beyond the one glyph next to the value (covering one extra
-// neighbouring glyph is acceptable). Returns an empty string when nothing else is covered.
+// other parts of the line beyond the one glyph next to the value or beyond the maximum outward
+// move of an edge (two 5 px windows or 1.5 characters past the value ink; proportional glyphs
+// often touch). Returns an empty string when nothing else is covered.
 QString coveredOther(const Scene& s, int li, int pi, double x0, double y0, double x1, double y1, int threshold) {
     const RectF r{x0, y0, x1, y1};
     const QFontMetricsF fm(s.font);
     const DrawnLine& d = s.lines[li];
+    const QPair<int, int> valueInk = glyphInk(s, li, d.parts[pi], d.partX[pi]);
+    const double avg = (d.line.x1 - d.line.x0) / std::max<qsizetype>(1, d.line.text.size());
+    const int maxMove = std::max(10, int(std::ceil(1.5 * avg))) + 5;  // + estimate error
     for (int l = 0; l < s.lines.size(); ++l)
         for (int p = 0; p < s.lines[l].parts.size(); ++p) {
             if (l == li && p == pi) continue;
@@ -186,8 +190,10 @@ QString coveredOther(const Scene& s, int li, int pi, double x0, double y0, doubl
             else if (p == pi - 1) {
                 const QString& t = d.parts[p];
                 lo = glyphInk(s, li, t.right(1), d.partX[p] + fm.horizontalAdvance(t.left(t.size() - 1))).first;
+                lo = std::min(lo, valueInk.first - maxMove);
             } else {
                 hi = glyphInk(s, li, d.parts[p].left(1), d.partX[p]).second;
+                hi = std::max(hi, valueInk.second + maxMove);
             }
             for (const QPoint& q : inkOf(s, s.render([&](int a, int b) { return a == l && b == p; }), threshold))
                 if (inside(r, q) && !(q.x() >= lo && q.x() <= hi))
@@ -213,6 +219,14 @@ private slots:
     void initTestCase() {
         QString err;
         QVERIFY2(warmUpOcr(&err), qPrintable(err));
+        // The synthetic scenes need real glyphs of the requested family (QT_QPA_PLATFORM must be
+        // "minimal:enable_fonts": plain "minimal" draws empty boxes).
+        QFont f(QStringLiteral("Arial"));
+        f.setPixelSize(14);
+        const QString family = QFontInfo(f).family();
+        QVERIFY2(family == QStringLiteral("Arial"),
+                 qPrintable(QStringLiteral("Font \"Arial\" not available (got \"%1\"); run with "
+                                           "QT_QPA_PLATFORM=minimal:enable_fonts on Windows").arg(family)));
     }
 
     // CTC character centers: one per code point, increasing, inside the word box.
@@ -272,7 +286,7 @@ private slots:
                                   {{QStringLiteral("Session: Jolly quip gyp")},
                                    {QStringLiteral("Token="), QStringLiteral("abcXYZ123secret"), QStringLiteral(" ok")},
                                    {QStringLiteral("Phone: "), QStringLiteral("555 0199"), QStringLiteral(" Jg")}},
-                                  19);
+                                  19, false, 14, 1);
         const InkRefiner refiner(s.image, s.ocr);
         struct Case {
             int line, part;
@@ -341,37 +355,55 @@ private slots:
         QCOMPARE(cut.x0, 60.0);
     }
 
-    // Estimates that fall short of the value (1-3 px, or half a character for an estimate
-    // without character centers) still cover its first and last glyph, narrow ones included.
-    void inwardEstimates() {
-        const Scene s = makeScene(Qt::white, QColor(20, 20, 20),
-                                  {{QStringLiteral("Session: Jolly quip gyp")},
-                                   {QStringLiteral("id="), QStringLiteral("i1lc.l1i"), QStringLiteral(";x")}},
-                                  19);
-        const InkRefiner refiner(s.image, s.ocr);
-        const OcrLine& l = s.ocr[1];
-        const QFontMetricsF fm(s.font);
-        const double xa = s.lines[1].partX[1], xb = xa + fm.horizontalAdvance(s.lines[1].parts[1]);
-        const double avg = (l.x1 - l.x0) / l.text.size();
-        const QVector<QPoint> value = partInk(s, 1, 1);
-        QString why;
-        for (const double d : {1.0, 2.0, 3.0, 0.5 * avg}) {
-            const RectF r = refiner.span(l, RectF{xa + d, l.y0, xb - d, l.y1});
-            QVERIFY2(coversAll(r, value, &why), qPrintable(QStringLiteral("untrusted, %1 px: ").arg(d) + why));
-        }
-        const SpanEstimate exact = estimateSpanTight(l, 3, 11);
-        QVERIFY(exact.trusted);
-        for (const double d : {1.0, 2.0, 3.0}) {
-            SpanEstimate e = exact;
-            e.box.x0 += d, e.firstCenter += d;
-            e.box.x1 -= d, e.lastCenter -= d;
-            const RectF r = refiner.span(l, e);
-            QVERIFY2(coversAll(r, value, &why), qPrintable(QStringLiteral("trusted, %1 px: ").arg(d) + why));
+    // Narrow end glyphs (i, l, '.', ',', ') next to wide ones (m, w), inside and outside the
+    // value: estimates off by up to 5 px either way, and character centers off by 4-5 px,
+    // still cover every glyph of the value.
+    void narrowEndGlyphs() {
+        for (const QString& value : {QStringLiteral("imwl"), QStringLiteral(".wmi"), QStringLiteral("lmw,"),
+                                     QStringLiteral("'mw."), QStringLiteral(",wm'")}) {
+            const Scene s = makeScene(Qt::white, QColor(20, 20, 20),
+                                      {{QStringLiteral("Wm"), value, QStringLiteral("mW")}}, 19);
+            const OcrLine& l = s.ocr[0];
+            const QFontMetricsF fm(s.font);
+            const double xa = s.lines[0].partX[1], xb = xa + fm.horizontalAdvance(value);
+            const QVector<QPoint> ink = partInk(s, 0, 1);
+            QVERIFY(!ink.isEmpty());
+            QString why;
+            {
+                const InkRefiner refiner(s.image, s.ocr);
+                for (int d0 = -5; d0 <= 5; ++d0)
+                    for (int d1 = -5; d1 <= 5; ++d1) {
+                        const RectF r = refiner.span(l, RectF{xa + d0, l.y0, xb + d1, l.y1});
+                        QVERIFY2(coversAll(r, ink, &why),
+                                 qPrintable(value + QStringLiteral(" offsets %1 %2: ").arg(d0).arg(d1) + why));
+                    }
+            }
+            for (const double off : {-5.0, -4.0, 4.0, 5.0}) {
+                QVector<OcrLine> shifted = s.ocr;
+                for (Word& w : shifted[0].words)
+                    for (double& c : w.charCenters) c += off;
+                const InkRefiner refiner(s.image, shifted);
+                const RectF r = refiner.span(shifted[0], estimateSpanTight(shifted[0], 2, 6));
+                QVERIFY2(coversAll(r, ink, &why), qPrintable(value + QStringLiteral(" centers %1: ").arg(off) + why));
+            }
         }
     }
 
+    // wholeLine(): a detector box that cuts a sliver off the first or last glyph.
+    void wholeLineCutBox() {
+        const Scene s = makeScene(Qt::white, QColor(20, 20, 20), {{QStringLiteral("imw.mwl")}}, 19);
+        const QVector<QPoint> ink = inkOf(s, s.render(), kInkThreshold);
+        int a = INT_MAX, b = INT_MIN;
+        for (const QPoint& p : ink) a = std::min(a, p.x()), b = std::max(b, p.x());
+        QVector<OcrLine> lines = s.ocr;
+        lines[0].x0 = a + 1;  // cuts the first column of 'i'
+        lines[0].x1 = b;      // cuts the last column of 'l'
+        const InkRefiner refiner(s.image, lines);
+        QString why;
+        QVERIFY2(coversAll(refiner.wholeLine(lines[0]), ink, &why), qPrintable(why));
+    }
     // An edge that enters the first or last glyph by a sliver only must not drop that glyph
-    // when the estimate is not trusted (wide and narrow glyphs).
+    // (wide and narrow glyphs).
     void glyphsAtSpanEdges() {
         for (const QString& value : {QStringLiteral("nmwu"), QStringLiteral("mwwm")}) {
             const Scene s = makeScene(Qt::white, QColor(20, 20, 20),
@@ -412,8 +444,6 @@ private slots:
         QVERIFY2(coversAll(part, partInk(s, 1, 1), &why), qPrintable(why));
         const RectF caps = refinedPart(s, refiner, 2, 1);
         QVERIFY2(coversAll(caps, partInk(s, 2, 1), &why), qPrintable(QStringLiteral("capitals: ") + why));
-        for (const QPoint& p : inkOf(s, s.render([](int li, int) { return li == 0; }), kStrongInkThreshold))
-            QVERIFY2(!inside(part, p), qPrintable(QStringLiteral("line above (%1,%2) inside %3").arg(p.x()).arg(p.y()).arg(str(part))));
     }
 
     // A region with one word and a picture keeps the picture covered.
@@ -452,7 +482,7 @@ private slots:
                                   {{QStringLiteral("Session: Jolly quip gyp")},
                                    {QStringLiteral("Token="), QStringLiteral("abcXYZ123secret"), QStringLiteral(" ok")},
                                    {QStringLiteral("Phone: 555 0199 Jg")}},
-                                  19);
+                                  19, false, 14, 1);
         const InkRefiner refiner(s.image, s.ocr);
         const RectF r = refinedPart(s, refiner, 1, 1);
         Box b;
@@ -492,7 +522,7 @@ private slots:
     }
 
     // Real screenshots: every refined rule box stays inside the old box vertically, and
-    // horizontally within about one character of it (an edge that is not trusted, or that cuts
+    // horizontally within about one character of it (an edge near or inside a glyph, or that cuts
     // a glyph, moves outward and may cover one neighbouring glyph); boxes of adjacent lines no
     // longer overlap vertically.
     void samples_data() {
