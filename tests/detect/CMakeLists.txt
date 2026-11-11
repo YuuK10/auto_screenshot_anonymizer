@@ -11,4 +11,5 @@ target_compile_definitions(test_ocr PRIVATE AA_TEST_DATA_DIR="${CMAKE_CURRENT_SO
 set_tests_properties(test_ocr PROPERTIES TIMEOUT 600)
 aa_add_test(test_detect_mapping SOURCES test_detect_mapping.cpp Golden.h LIBS aa_detect)
 aa_add_test(test_tight_boxes SOURCES test_tight_boxes.cpp LIBS aa_detect)
-set_tests_properties(test_tight_boxes PROPERTIES TIMEOUT 600)
+# Real fonts: the "minimal" platform renders glyphs as empty boxes unless enable_fonts is set.
+set_tests_properties(test_tight_boxes PROPERTIES TIMEOUT 600 ENVIRONMENT "QT_QPA_PLATFORM=minimal:enable_fonts")
