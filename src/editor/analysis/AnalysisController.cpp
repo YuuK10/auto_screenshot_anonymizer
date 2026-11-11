@@ -128,6 +128,7 @@ private:
     static void dropSession(Session& s) {
         s.closed = true;
         s.doc = nullptr;
+        s.image = QImage();  // release the snapshot pixels
         if (s.worker) {
             s.worker->cancel();
             // deleteLater: this may run inside the worker's own finished handler.
