@@ -683,6 +683,9 @@ std::vector<std::array<int64_t, 2>> orderPoints(const std::vector<std::array<int
 struct WordBox {
     QString text;
     std::vector<std::array<int64_t, 2>> points;
+    // Tight-box extension: x center of each code point of `text` in bordered-image
+    // coordinates (CTC column centers mapped like the box corners). Empty when unknown.
+    std::vector<double> charCenters;
 };
 
 // CalRecBoxes.__call__ for one line: crop image size, detection box (original coordinates),
@@ -702,15 +705,21 @@ std::vector<WordBox> wordBoxes(const cv::Mat& crop, const Quad& box, const RecRe
     std::vector<std::vector<int>> lineColsWords;
     std::vector<int> lineColsFlat;
     std::vector<QString> contents;
+    std::vector<std::vector<int>> contentCols;  // CTC columns of each content entry (tight boxes)
     std::vector<double> charWidths;
     for (size_t i = 0; i < wi.words.size(); ++i) {
         const std::vector<int>& cols = wi.wordCols[i];
         if (allEnNum) {
             lineColsWords.push_back(cols);
             contents.push_back(QString::fromUcs4(wi.words[i].data(), qsizetype(wi.words[i].size())));
+            contentCols.push_back(cols);
         } else {
             lineColsFlat.insert(lineColsFlat.end(), cols.begin(), cols.end());
-            for (char32_t c : wi.words[i]) contents.push_back(QString::fromUcs4(&c, 1));
+            for (size_t k = 0; k < wi.words[i].size(); ++k) {
+                const char32_t c = wi.words[i][k];
+                contents.push_back(QString::fromUcs4(&c, 1));
+                contentCols.push_back(k < cols.size() ? std::vector<int>{cols[k]} : std::vector<int>{});
+            }
         }
         if (cols.size() == 1) continue;
         charWidths.push_back((cols.back() - cols.front()) * avgColWidth / double(cols.size() - 1));
@@ -797,7 +806,21 @@ std::vector<WordBox> wordBoxes(const cv::Mat& crop, const Quad& box, const RecRe
             const double Z = m[6] * x + m[7] * y + m[8];
             pts.push_back({int64_t(X / Z + left), int64_t(Y / Z + top)});
         }
-        out.push_back(WordBox{contents[i], orderPoints(pts)});
+        WordBox wb{contents[i], orderPoints(pts), {}};
+        // Character centers for tight boxes (horizontal lines only; vertical text keeps the
+        // interpolation). Not part of the RapidOCR output, so the word boxes are unchanged.
+        const std::vector<int>& cc = contentCols[i];
+        if (!vertical && !cc.empty() && cc.size() == size_t(contents[i].toUcs4().size())) {
+            const double* m = IM.ptr<double>(0);
+            const double y = (by0 + by1) / 2;
+            for (int col : cc) {
+                const double x = std::min(std::max((col + 0.5) * avgColWidth + bx0, bx0), bx1);
+                const double X = m[0] * x + m[1] * y + m[2];
+                const double Z = m[6] * x + m[7] * y + m[8];
+                wb.charCenters.push_back(X / Z + left);
+            }
+        }
+        out.push_back(std::move(wb));
     }
     return out;
 }
@@ -1045,6 +1068,7 @@ private:
                         w.x1 = std::max(w.x1, double(p[0]) - kBorder);
                         w.y1 = std::max(w.y1, double(p[1]) - kBorder);
                     }
+                    for (double cx : wb.charCenters) w.charCenters.append(cx - kBorder);
                     l.words.append(w);
                 }
             }

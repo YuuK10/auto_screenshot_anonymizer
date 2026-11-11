@@ -264,7 +264,20 @@ QString normCategory(const QString& in) {
 
 // ------------------------------------------------------------------ ocr.span_to_box
 
-RectF spanToBoxCp(const OcrLine& line, int start, int end) {
+namespace {
+
+// x position of the code point boundary `k` (0..wl) inside word `w` of `wl` code points.
+// tight = use the CTC character centers when they are complete (midpoint between the centers
+// of the characters on both sides; word edges for k == 0 and k == wl), else the ratio.
+double wordEdge(const Word& w, int k, int wl, bool tight) {
+    if (tight && w.charCenters.size() == wl && k > 0 && k < wl) {
+        const double a = w.charCenters[k - 1], b = w.charCenters[k];
+        if (b >= a) return std::min(std::max((a + b) / 2, w.x0), w.x1);
+    }
+    return w.x0 + (w.x1 - w.x0) * k / wl;
+}
+
+RectF spanToBoxImpl(const OcrLine& line, int start, int end, bool tight, SpanEstimate* info = nullptr) {
     const std::u32string text = toU32(line.text);
     const int n = std::max(1, int(text.size()));
     start = std::max(0, start);
@@ -288,6 +301,7 @@ RectF spanToBoxCp(const OcrLine& line, int start, int end) {
     }
 
     bool any = false;
+    bool complete = true;  // every touched word has its CTC character centers
     RectF r;
     for (const Span& sp : spans) {
         if (sp.e <= start || sp.s >= end) continue;
@@ -295,8 +309,16 @@ RectF spanToBoxCp(const OcrLine& line, int start, int end) {
         const int wl = std::max(1, sp.e - sp.s);
         const int cs = std::max(start, sp.s), ce = std::min(end, sp.e);
         const Word& w = *sp.w;
-        const double px0 = w.x0 + (w.x1 - w.x0) * (cs - sp.s) / wl;
-        const double px1 = w.x0 + (w.x1 - w.x0) * (ce - sp.s) / wl;
+        if (info) {
+            const bool hasCenters = w.charCenters.size() == wl;
+            complete = complete && hasCenters;
+            if (hasCenters) {
+                if (!any) info->firstCenter = w.charCenters[cs - sp.s];
+                info->lastCenter = w.charCenters[ce - 1 - sp.s];
+            }
+        }
+        const double px0 = wordEdge(w, cs - sp.s, wl, tight);
+        const double px1 = wordEdge(w, ce - sp.s, wl, tight);
         if (!any) {
             r = {px0, w.y0, px1, w.y1};
             any = true;
@@ -307,11 +329,27 @@ RectF spanToBoxCp(const OcrLine& line, int start, int end) {
             r.y1 = std::max(r.y1, w.y1);
         }
     }
-    if (any) return r;
+    if (any) {
+        if (info) info->trusted = tight && complete;
+        return r;
+    }
+    if (info) info->trusted = false;
     // fallback: interpolate along the full line
     const double px0 = line.x0 + (line.x1 - line.x0) * start / n;
     const double px1 = line.x0 + (line.x1 - line.x0) * end / n;
     return {px0, line.y0, px1, line.y1};
+}
+
+}  // namespace
+
+RectF spanToBoxCp(const OcrLine& line, int start, int end) { return spanToBoxImpl(line, start, end, false); }
+
+RectF spanToBoxTight(const OcrLine& line, int start, int end) { return spanToBoxImpl(line, start, end, true); }
+
+SpanEstimate estimateSpanTight(const OcrLine& line, int start, int end) {
+    SpanEstimate e;
+    e.box = spanToBoxImpl(line, start, end, true, &e);
+    return e;
 }
 
 RectF spanToBox(const OcrLine& line, int start, int end) {
@@ -373,7 +411,10 @@ QString cpMid(const QString& s, int cpStart, int cpEnd) {
 }  // namespace
 
 int mapModelAnswer(const QJsonObject& data, const QVector<OcrLine>& lines, int width, int height,
-                   QVector<Box>& boxes) {
+                   QVector<Box>& boxes, const InkRefiner* refiner) {
+    auto spanBox = [refiner](const OcrLine& l, int s, int e) {
+        return refiner ? refiner->span(l, estimateSpanTight(l, s, e)) : spanToBoxCp(l, s, e);
+    };
     QHash<int, const OcrLine*> byId;
     for (const OcrLine& l : lines) byId.insert(l.id, &l);  // later ids win, like a dict
     int aiCount = 0;
@@ -394,7 +435,7 @@ int mapModelAnswer(const QJsonObject& data, const QVector<OcrLine>& lines, int w
         bool hit = false;
         if (line) {
             for (const auto& s : findSpansCp(toU32(line->text), toU32(text))) {
-                boxes.append(makeBox(spanToBoxCp(*line, s.first, s.second), cat, cpMid(line->text, s.first, s.second), reason));
+                boxes.append(makeBox(spanBox(*line, s.first, s.second), cat, cpMid(line->text, s.first, s.second), reason));
                 hit = true;
             }
         }
@@ -404,13 +445,13 @@ int mapModelAnswer(const QJsonObject& data, const QVector<OcrLine>& lines, int w
             // wrong line id or OCR mismatch: search every line
             for (const OcrLine& l : lines) {
                 for (const auto& s : findSpansCp(toU32(l.text), toU32(text))) {
-                    boxes.append(makeBox(spanToBoxCp(l, s.first, s.second), cat, cpMid(l.text, s.first, s.second), reason));
+                    boxes.append(makeBox(spanBox(l, s.first, s.second), cat, cpMid(l.text, s.first, s.second), reason));
                     hit = true;
                 }
             }
         }
         if (!hit && line) {
-            boxes.append(makeBox({line->x0, line->y0, line->x1, line->y1}, cat, line->text,
+            boxes.append(makeBox(refiner ? refiner->wholeLine(*line) : RectF{line->x0, line->y0, line->x1, line->y1}, cat, line->text,
                                  reason + QStringLiteral(" (whole line: exact text not found)")));
             hit = true;
         }
@@ -427,7 +468,7 @@ int mapModelAnswer(const QJsonObject& data, const QVector<OcrLine>& lines, int w
             long long i;
             while ((i = pyFind(low, v, start)) >= 0) {
                 const int s = int(i), e = int(i + v.size());
-                boxes.append(makeBox(spanToBoxCp(l, s, e), cat, cpMid(l.text, s, e), QStringLiteral("repeated value")));
+                boxes.append(makeBox(spanBox(l, s, e), cat, cpMid(l.text, s, e), QStringLiteral("repeated value")));
                 start = size_t(e);
             }
         }
@@ -451,7 +492,8 @@ int mapModelAnswer(const QJsonObject& data, const QVector<OcrLine>& lines, int w
         }
         if (!numeric) continue;
         const double y0 = v[0], x0 = v[1], y1 = v[2], x1 = v[3];
-        Box box = makeBox({x0 * width / 1000, y0 * height / 1000, x1 * width / 1000, y1 * height / 1000},
+        const RectF region{x0 * width / 1000, y0 * height / 1000, x1 * width / 1000, y1 * height / 1000};
+        Box box = makeBox(refiner ? refiner->region(region) : region,
                           normCategory(r.contains(QStringLiteral("category")) ? pyStr(r.value(QStringLiteral("category"))) : QString()),
                           QString(), r.contains(QStringLiteral("reason")) ? pyStr(r.value(QStringLiteral("reason"))) : QString());
         if (box.normalized().area() > 0) {

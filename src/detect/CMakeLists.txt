@@ -54,6 +54,7 @@ add_library(aa_detect STATIC
     TextHelpers.cpp
     Prompt.cpp
     Redact.cpp
+    Refine.cpp
     OrtRuntime.h OrtRuntime.cpp
     OcrEngine.h OcrEngine.cpp
     OllamaClient.h OllamaClient.cpp

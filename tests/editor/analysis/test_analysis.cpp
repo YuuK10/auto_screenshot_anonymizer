@@ -3,6 +3,7 @@
 #include "AnalysisController.h"
 #include "AnalysisWorker.h"
 
+#include <QPainter>
 #include <QSemaphore>
 #include <QTest>
 #include <QThread>
@@ -35,6 +36,7 @@ public:
         image_.fill(Qt::white);
     }
     QImage baseImage() const override { return image_; }
+    QImage& image() { return image_; }
     quint64 baseGeneration() const override { return generation; }
     void addRedactions(const QVector<RedactionSpec>& redactions, const QString& undoText) override {
         log_->adds.push_back({redactions, undoText});
@@ -95,8 +97,11 @@ struct FakeDetect {
     }
 };
 
+bool g_tightBoxes = true;  // AppSettings::tightBoxes returned by testSettings()
+
 AppSettings testSettings() {
     AppSettings s;
+    s.tightBoxes = g_tightBoxes;
     s.padding = 4;
     s.pixelSize = 10;
     s.redactionStyle = RedactionStyle::SolidBox;
@@ -151,6 +156,7 @@ private slots:
     void errorWithoutBoxesOnlyInforms();
     void cancellingTextNotOverwritten();
     void shutdownAllStopsRunningThreads();
+    void tightPaddingStopsBeforeOtherText();
 };
 
 void TestAnalysis::workerRunsOffGuiThreadAndReportsOnGuiThread() {
@@ -431,6 +437,32 @@ void TestAnalysis::shutdownAllStopsRunningThreads() {
     QVERIFY(worker.token().isCancelled());
     settle();
     QVERIFY(!worker.isRunning());
+}
+
+// Tight boxes: the padding stops before neighbouring ink; without tight boxes the padding is the
+// plain clamped padding of the Python pipeline.
+void TestAnalysis::tightPaddingStopsBeforeOtherText() {
+    for (const bool tight : {true, false}) {
+        g_tightBoxes = tight;
+        Harness h;
+        h.detect.result.boxes << makeBox(62, 30, 90, 40);
+        auto log = std::make_shared<DocLog>();
+        FakeDocument doc(log);
+        doc.image().fill(Qt::white);
+        {
+            QPainter p(&doc.image());
+            p.fillRect(QRect(50, 30, 11, 10), Qt::black);  // label glyph ending at x = 60
+            p.fillRect(QRect(62, 30, 28, 10), Qt::black);  // the redacted value
+            p.fillRect(QRect(60, 42, 40, 6), Qt::black);   // next line, two blank rows below
+        }
+        h.handler.start(&doc);
+        QTRY_COMPARE(log->adds.size(), 1);
+        const QRect r = log->adds.first().specs.first().rect;
+        if (tight) QCOMPARE(r, QRect(QPoint(61, 26), QPoint(93, 41)));
+        else QCOMPARE(r, QRect(QPoint(58, 26), QPoint(93, 43)));
+        h.handler.closing(&doc);
+    }
+    g_tightBoxes = true;
 }
 
 QTEST_MAIN(TestAnalysis)

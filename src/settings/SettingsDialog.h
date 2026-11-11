@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 // Settings dialog (tabs: General, Hotkeys, Output, Editor, Detection). Implements the dialog
 // behind SettingsApi.h. It edits a copy of AppSettings; values() returns the edited copy.
 
@@ -127,6 +127,7 @@ private:
     QSpinBox* maxSide_ = nullptr;
     QListWidget* categories_ = nullptr;
     QSpinBox* padding_ = nullptr;
+    QCheckBox* tightBoxes_ = nullptr;
     QSpinBox* pixelSize_ = nullptr;
     ui::ColorButton* boxColor_ = nullptr;
     QTableWidget* rules_ = nullptr;
