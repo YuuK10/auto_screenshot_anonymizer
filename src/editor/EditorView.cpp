@@ -140,6 +140,8 @@ bool EditorView::loupeWanted() const {
 }
 
 void EditorView::pointerChanged() {
+    // Hovering a resize handle shows a resize cursor; runs after QGraphicsView's own handling.
+    updateCursor();
     // Loupe text and area are computed once per change and cached for painting.
     QString text;
     QRect box;
@@ -284,9 +286,60 @@ bool EditorView::viewportEvent(QEvent* event) {
     return QGraphicsView::viewportEvent(event);
 }
 
+bool EditorView::handleAt(const QPointF& p, QGraphicsItem** item, int* index) const {
+    const qreal hs = editorScene()->handleSize();
+    for (QGraphicsItem* it : window_->selectedAnnotations()) {
+        const QVector<QPointF> hl = asAnnot(it)->handles();
+        for (int i = 0; i < hl.size(); ++i) {
+            const QPointF sp = it->mapToScene(hl[i]);
+            if (std::abs(sp.x() - p.x()) <= hs && std::abs(sp.y() - p.y()) <= hs) {
+                *item = it;
+                *index = i;
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+Qt::CursorShape EditorView::handleCursor(QGraphicsItem* item, int index) const {
+    const QVector<QPointF> hl = asAnnot(item)->handles();
+    if (index < 0 || index >= hl.size()) return Qt::ArrowCursor;
+    QPolygonF scenePts;
+    for (const QPointF& h : hl) scenePts << item->mapToScene(h);
+    // Direction from the centre of the handles to this handle, in scene coordinates (y down).
+    const QPointF d = scenePts[index] - scenePts.boundingRect().center();
+    constexpr qreal kEps = 1e-6;
+    if (hl.size() == 8) {
+        // Box handles (see rectHandles): even = corners, odd = edge middles. The rect can be
+        // mirrored, so a corner's diagonal comes from where it is, not from its index.
+        if (index % 2 == 1) return (index == 1 || index == 5) ? Qt::SizeVerCursor : Qt::SizeHorCursor;
+        if (std::abs(d.x()) > kEps && std::abs(d.y()) > kEps) {
+            return (d.x() > 0) == (d.y() > 0) ? Qt::SizeFDiagCursor : Qt::SizeBDiagCursor;
+        }
+        return (index == 0 || index == 4) ? Qt::SizeFDiagCursor : Qt::SizeBDiagCursor;
+    }
+    // Line / arrow end points: the resize cursor closest to the line direction.
+    if (std::abs(d.x()) <= kEps && std::abs(d.y()) <= kEps) return Qt::SizeAllCursor;
+    qreal deg = qRadiansToDegrees(std::atan2(d.y(), d.x()));  // (-180, 180]
+    if (deg < 0) deg += 180;                                  // [0, 180)
+    if (deg < 22.5 || deg >= 157.5) return Qt::SizeHorCursor;
+    if (deg < 67.5) return Qt::SizeFDiagCursor;  // down-right / up-left
+    if (deg < 112.5) return Qt::SizeVerCursor;
+    return Qt::SizeBDiagCursor;                  // down-left / up-right
+}
+
 void EditorView::updateCursor() {
+    QGraphicsItem* hoverItem = nullptr;
+    int hoverIndex = -1;
     if (spaceDown_ || mode_ == Mode::Pan) {
         viewport()->setCursor(mode_ == Mode::Pan ? Qt::ClosedHandCursor : Qt::OpenHandCursor);
+    } else if (mode_ == Mode::Resize && resizeItem_ && resizeItem_->scene() == scene()) {
+        viewport()->setCursor(handleCursor(resizeItem_, resizeIndex_));
+    } else if (tool_ == Tool::Select && mode_ == Mode::None && hasCursor_ &&
+               handleAt(cursorScenePos(), &hoverItem, &hoverIndex)) {
+        // hasCursor_ first: this also runs from the constructor, before the window is complete.
+        viewport()->setCursor(handleCursor(hoverItem, hoverIndex));
     } else if (tool_ == Tool::Select) {
         viewport()->unsetCursor();
     } else if (tool_ == Tool::Text) {
@@ -344,21 +397,16 @@ void EditorView::mousePressEvent(QMouseEvent* event) {
 
     if (tool_ == Tool::Select) {
         // Resize handles of selected items first.
-        const qreal hs = editorScene()->handleSize();
-        for (QGraphicsItem* item : window_->selectedAnnotations()) {
-            AnnotItem* a = asAnnot(item);
-            const QVector<QPointF> hl = a->handles();
-            for (int i = 0; i < hl.size(); ++i) {
-                const QPointF sp = item->mapToScene(hl[i]);
-                if (std::abs(sp.x() - p.x()) <= hs && std::abs(sp.y() - p.y()) <= hs) {
-                    mode_ = Mode::Resize;
-                    resizeItem_ = item;
-                    resizeIndex_ = i;
-                    resizeBefore_ = a->state();
-                    event->accept();
-                    return;
-                }
-            }
+        QGraphicsItem* handleItem = nullptr;
+        int index = -1;
+        if (handleAt(p, &handleItem, &index)) {
+            mode_ = Mode::Resize;
+            resizeItem_ = handleItem;
+            resizeIndex_ = index;
+            resizeBefore_ = asAnnot(handleItem)->state();
+            updateCursor();
+            event->accept();
+            return;
         }
         QGraphicsView::mousePressEvent(event);
         mode_ = Mode::Move;
