@@ -8,11 +8,13 @@
 #include "EditorWindow.h"
 
 #include <QApplication>
+#include <QEnterEvent>
 #include <QFile>
 #include <QFileInfo>
 #include <QGraphicsItem>
 #include <QMimeData>
 #include <QPainter>
+#include <QComboBox>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QUndoStack>
@@ -62,11 +64,15 @@ std::unique_ptr<EditorWindow> makeWindow(const AppSettings& settings) {
 }
 
 // Sends a mouse event to the view's viewport at the viewport point of `scenePos`.
-void sendMouse(EditorView* view, QEvent::Type type, const QPointF& scenePos, Qt::MouseButton button,
-               Qt::MouseButtons buttons) {
-    const QPointF vp = view->mapFromScene(scenePos);
+void sendMouseAtView(EditorView* view, QEvent::Type type, const QPointF& vp, Qt::MouseButton button,
+                     Qt::MouseButtons buttons) {
     QMouseEvent e(type, vp, view->viewport()->mapToGlobal(vp), button, buttons, Qt::NoModifier);
     QApplication::sendEvent(view->viewport(), &e);
+}
+
+void sendMouse(EditorView* view, QEvent::Type type, const QPointF& scenePos, Qt::MouseButton button,
+               Qt::MouseButtons buttons) {
+    sendMouseAtView(view, type, view->mapFromScene(scenePos), button, buttons);
 }
 
 void pressAt(EditorView* view, const QPointF& scenePos) {
@@ -120,6 +126,10 @@ private slots:
     void loupeVisibility();
     void loupeTextMatchesImagePixel();
     void loupeIsNotExported();
+    void nudgeEndsOnRealMove();
+    void nudgeClearedOnToolAndImageChange();
+    void arrowKeyModifiers();
+    void viewTakesFocusOnEnter();
 };
 
 namespace {
@@ -378,6 +388,130 @@ void TestEditor::loupeIsNotExported() {
     const QImage hidden = v->viewport()->grab().toImage();
     QVERIFY(shown.copy(box) != hidden.copy(box));
     QCOMPARE(w->renderExport(), before);
+}
+
+void TestEditor::nudgeEndsOnRealMove() {
+    auto w = makeWindow();
+    EditorView* v = w->view();
+    v->actualSize();
+    v->zoomBy(2.0);
+    w->setTool(Tool::Rectangle);
+    pressAt(v, QPointF(20, 20));
+    dragTo(v, QPointF(40, 30));
+    key(v, Qt::Key_Right);
+    QVERIFY(v->nudgeActive());
+    const QPointF nudged = v->cursorScenePos();
+    const QRectF r = creatingRect(w.get());
+
+    // The move QCursor::setPos produces lands on the nudged point: nothing changes.
+    dragTo(v, nudged);
+    QVERIFY(v->nudgeActive());
+    QCOMPARE(creatingRect(w.get()), r);
+
+    // A real one-pixel move (half an image pixel at 200 %) ends the nudge.
+    const QPoint vp = v->mapFromScene(nudged) + QPoint(1, 0);
+    sendMouseAtView(v, QEvent::MouseMove, vp, Qt::NoButton, Qt::LeftButton);
+    QVERIFY(!v->nudgeActive());
+    QCOMPARE(v->cursorScenePos(), v->mapToScene(vp));
+    QVERIFY(v->cursorScenePos() != nudged);
+    QCOMPARE(creatingRect(w.get()).bottomRight(), v->mapToScene(vp));
+    sendMouseAtView(v, QEvent::MouseButtonRelease, vp, Qt::LeftButton, Qt::NoButton);
+}
+
+void TestEditor::nudgeClearedOnToolAndImageChange() {
+    auto w = makeWindow();
+    EditorView* v = w->view();
+    v->actualSize();
+    w->setTool(Tool::Rectangle);
+    hoverTo(v, QPointF(40, 40));
+    key(v, Qt::Key_Right);
+    QVERIFY(v->nudgeActive());
+    w->setTool(Tool::Ellipse);
+    QVERIFY(!v->nudgeActive());
+
+    key(v, Qt::Key_Right);
+    QVERIFY(v->nudgeActive());
+    QVERIFY(w->scaleTo(QSize(100, 60)));
+    QVERIFY(!v->nudgeActive());
+    key(v, Qt::Key_Right);
+    QVERIFY(v->nudgeActive());
+    w->undoStack()->undo();
+    QVERIFY(!v->nudgeActive());
+    key(v, Qt::Key_Right);
+    QVERIFY(v->nudgeActive());
+    QVERIFY(w->cropTo(QRect(10, 10, 150, 100)));
+    QVERIFY(!v->nudgeActive());
+
+    // The created item leaves the scene mid-drag: the drag is abandoned, nothing is added.
+    hoverTo(v, QPointF(10, 10));
+    pressAt(v, QPointF(10, 10));
+    key(v, Qt::Key_Right);
+    key(v, Qt::Key_Down);
+    QCOMPARE(w->annotationItems().size(), 1);
+    QGraphicsItem* item = w->annotationItems().last();
+    const int undoCount = w->undoStack()->count();
+    w->editorScene()->removeItem(item);
+    key(v, Qt::Key_Right);
+    QVERIFY(!v->nudgeActive());
+    releaseAt(v, v->cursorScenePos());
+    QCOMPARE(w->undoStack()->count(), undoCount);
+    QVERIFY(w->annotationItems().isEmpty());
+    delete item;
+}
+
+void TestEditor::arrowKeyModifiers() {
+    auto w = makeWindow();
+    EditorView* v = w->view();
+    v->actualSize();
+    w->setTool(Tool::Rectangle);
+    pressAt(v, QPointF(20, 20));
+    dragTo(v, QPointF(50, 40));
+    const QRectF r = creatingRect(w.get());
+    key(v, Qt::Key_Right, Qt::ControlModifier);
+    key(v, Qt::Key_Down, Qt::AltModifier);
+    key(v, Qt::Key_Left, Qt::MetaModifier);
+    QCOMPARE(creatingRect(w.get()), r);
+
+    // Keypad arrows nudge like the others.
+    const QPointF base = rounded(v->cursorScenePos());
+    key(v, Qt::Key_Right, Qt::KeypadModifier);
+    QCOMPARE(creatingRect(w.get()).bottomRight(), base + QPointF(1, 0));
+    key(v, Qt::Key_Down, Qt::KeypadModifier | Qt::ShiftModifier);
+    QCOMPARE(creatingRect(w.get()).bottomRight(), base + QPointF(1, 10));
+    releaseAt(v, v->cursorScenePos());
+}
+
+void TestEditor::viewTakesFocusOnEnter() {
+    auto w = makeWindow();
+    w->resize(900, 700);
+    w->show();
+    QVERIFY(QTest::qWaitForWindowExposed(w.get()));
+    EditorView* v = w->view();
+    // Another focusable widget, visible with every tool: the editable zoom combo box.
+    QComboBox* other = nullptr;
+    for (QComboBox* c : w->findChildren<QComboBox*>()) {
+        if (c->isVisible() && c->isEditable()) other = c;
+    }
+    QVERIFY(other);
+    QWidget* spin = other;
+    const auto enter = [v] {
+        QEnterEvent e(QPointF(10, 10), QPointF(10, 10), v->viewport()->mapToGlobal(QPointF(10, 10)));
+        QApplication::sendEvent(v->viewport(), &e);
+    };
+
+    // Select tool: the focus stays where it is.
+    w->setTool(Tool::Select);
+    spin->setFocus();
+    QCOMPARE(w->focusWidget(), spin);
+    enter();
+    QCOMPARE(w->focusWidget(), spin);
+
+    // Drawing tool: the view takes the focus, so the arrow keys reach it.
+    w->setTool(Tool::Rectangle);
+    spin->setFocus();
+    QCOMPARE(w->focusWidget(), spin);
+    enter();
+    QCOMPARE(w->focusWidget(), static_cast<QWidget*>(v));
 }
 
 void TestEditor::hiDpiImageExportsAtPixelSize() {

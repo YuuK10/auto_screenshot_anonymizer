@@ -32,17 +32,21 @@ public:
     // True while the arrow keys can move the cursor (setting on, drawing tool or handle drag,
     // no text editing, no Space-pan).
     bool arrowKeysMoveCursor() const;
+    // True while a nudge point is in force (the OS cursor has not moved since the last nudge).
+    bool nudgeActive() const;
 
     // Magnifier loupe (editorMagnifier setting): shown near the cursor with drawing tools.
-    bool loupeVisible() const;
+    // Text and area are updated on every pointer, tool, mode or view change.
+    bool loupeVisible() const { return !loupeRect_.isEmpty(); }
     // Loupe area in viewport coordinates (loupe + text box), empty when hidden.
-    QRect loupeRect() const;
+    QRect loupeRect() const { return loupeRect_; }
     // Text under the loupe: "x, y" of the cursor's image pixel, plus "w × h" while creating or
     // cropping. Empty when hidden.
-    QString loupeText() const;
+    QString loupeText() const { return loupeText_; }
 
 protected:
     void drawForeground(QPainter* painter, const QRectF& rect) override;
+    void resizeEvent(QResizeEvent* event) override;
     void mousePressEvent(QMouseEvent* event) override;
     void mouseMoveEvent(QMouseEvent* event) override;
     void mouseReleaseEvent(QMouseEvent* event) override;
@@ -64,6 +68,14 @@ private:
     // Scene point of a mouse event; the nudge point when the event comes where the nudge put
     // the cursor (otherwise the nudge ends).
     QPointF eventScenePos(const QMouseEvent* event);
+    // The nudge point is set and the base image did not change since.
+    bool nudging() const;
+    // The event comes at the global point where the last nudge put the OS cursor.
+    bool atNudgePoint(const QMouseEvent* event) const;
+    // Gives the view keyboard focus with a drawing tool, unless a text item is being edited.
+    void takeDrawingFocus();
+    // Conditions for showing the loupe.
+    bool loupeWanted() const;
     // Applies a pointer position to the running resize / crop / create drag. Returns false when
     // no such drag runs.
     bool dragTo(const QPointF& scenePos);
@@ -89,14 +101,21 @@ private:
     QVector<QPair<QGraphicsItem*, ItemState>> moveBefore_;
     // Create
     ShapeItem* creating_ = nullptr;
+    ItemKind creatingKind_ = ItemKind::Rectangle;
+    QPointF createEnd_;   // last point applied to the created item
+    QPointF penLast_;     // last point added to a Pen item
+    QRectF penBounds_;    // bounding rect of the Pen points, kept incrementally
     // Pointer tracking (viewport coordinates) and arrow-key nudge.
     bool hasCursor_ = false;
     QPoint lastViewPos_;
     bool nudgeActive_ = false;
     QPointF nudgeScene_;
     QPoint nudgeViewPos_;
-    // Viewport area where the loupe was last requested to paint.
-    QRect loupeShown_;
+    QPointF nudgeGlobal_;
+    quint64 nudgeGeneration_ = 0;
+    // Loupe cache (viewport area and text), empty when hidden.
+    QRect loupeRect_;
+    QString loupeText_;
 };
 
 }  // namespace aa::editor

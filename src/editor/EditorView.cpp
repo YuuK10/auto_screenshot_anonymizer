@@ -10,7 +10,6 @@
 #include <QFontMetrics>
 #include <QKeyEvent>
 #include <QPainter>
-#include <QPolygonF>
 #include <QMouseEvent>
 #include <QScrollBar>
 #include <QWheelEvent>
@@ -68,6 +67,11 @@ EditorView::EditorView(EditorScene* scene, EditorWindow* window)
     setAcceptDrops(false);  // drops are handled by the window
     setMouseTracking(true);
     setTool(Tool::Select);
+    // Crop, scale, expand and their undo/redo change the scene rect: the nudge point is stale.
+    connect(scene, &QGraphicsScene::sceneRectChanged, this, [this] {
+        nudgeActive_ = false;
+        pointerChanged();
+    });
 }
 
 EditorScene* EditorView::editorScene() const { return static_cast<EditorScene*>(scene()); }
@@ -80,6 +84,7 @@ bool EditorView::textEditing() const {
 void EditorView::setTool(Tool tool) {
     if (tool_ == Tool::Crop && tool != Tool::Crop) editorScene()->clearCropRect();
     tool_ = tool;
+    nudgeActive_ = false;
     setDragMode(tool == Tool::Select ? QGraphicsView::RubberBandDrag : QGraphicsView::NoDrag);
     updateCursor();
     pointerChanged();
@@ -94,32 +99,78 @@ bool EditorView::arrowKeysMoveCursor() const {
            !spaceDown_ && mode_ != Mode::Pan;
 }
 
+bool EditorView::nudging() const {
+    // A base image change (crop, scale, expand, their undo/redo) invalidates the nudge point.
+    return nudgeActive_ && nudgeGeneration_ == editorScene()->baseGeneration();
+}
+
 QPointF EditorView::cursorScenePos() const {
-    return nudgeActive_ ? nudgeScene_ : mapToScene(lastViewPos_);
+    return nudging() ? nudgeScene_ : mapToScene(lastViewPos_);
+}
+
+bool EditorView::atNudgePoint(const QMouseEvent* event) const {
+    if (!nudging()) return false;
+    // Only the global point QCursor::setPos produced, give or take the rounding of that same
+    // point to a physical pixel and back (at most half a physical pixel). A real move of one
+    // pixel is farther and ends the nudge.
+    const qreal tolerance = 0.5 / std::max<qreal>(1.0, viewport()->devicePixelRatioF()) + 1e-6;
+    const QPointF d = event->globalPosition() - nudgeGlobal_;
+    return std::abs(d.x()) <= tolerance && std::abs(d.y()) <= tolerance;
 }
 
 QPointF EditorView::eventScenePos(const QMouseEvent* event) {
-    // The OS cursor sits where the last nudge put it (within rounding of the logical/physical
-    // pixel conversion): the nudged scene point is the truth, it can be finer than a screen pixel.
-    if (nudgeActive_ && (event->position() - QPointF(nudgeViewPos_)).manhattanLength() <= 1.0) {
-        return nudgeScene_;
-    }
+    // While the OS cursor sits where the last nudge put it, the nudged scene point is the truth:
+    // it can be finer than a screen pixel.
+    if (atNudgePoint(event)) return nudgeScene_;
     nudgeActive_ = false;
     return mapToScene(event->position().toPoint());
 }
 
-void EditorView::pointerChanged() {
-    // Repaint only the old and the new loupe areas (the frame pen reaches 1 px outside).
-    const QRect now = loupeRect();
-    if (!loupeShown_.isEmpty() && loupeShown_ != now) viewport()->update(loupeShown_.adjusted(-2, -2, 2, 2));
-    if (!now.isEmpty()) viewport()->update(now.adjusted(-2, -2, 2, 2));
-    loupeShown_ = now;
+void EditorView::takeDrawingFocus() {
+    // Arrow keys must reach the view right after e.g. a properties-bar spin box was used.
+    if ((isShapeTool(tool_) || tool_ == Tool::Crop) && !textEditing() && !hasFocus()) {
+        setFocus(Qt::MouseFocusReason);
+    }
 }
 
-bool EditorView::loupeVisible() const {
+bool EditorView::loupeWanted() const {
     // hasCursor_ first: this also runs from the constructor, before the window is complete.
     return hasCursor_ && window_->settings().editorMagnifier && drawingActive() && !textEditing() &&
            !spaceDown_ && mode_ != Mode::Pan;
+}
+
+void EditorView::pointerChanged() {
+    // Loupe text and area are computed once per change and cached for painting.
+    QString text;
+    QRect box;
+    if (loupeWanted()) {
+        const QPoint px = cursorPixel();
+        text = QStringLiteral("%1, %2").arg(px.x()).arg(px.y());
+        QSizeF size(-1, -1);
+        if (mode_ == Mode::Crop) {
+            size = editorScene()->cropRect().size();
+        } else if (mode_ == Mode::Create && creating_) {
+            size = creatingKind_ == ItemKind::Pen
+                       ? penBounds_.size()
+                       : QSizeF(std::abs(createEnd_.x() - start_.x()), std::abs(createEnd_.y() - start_.y()));
+        }
+        if (size.width() >= 0) {
+            text += QStringLiteral("\n%1 × %2").arg(qRound(size.width())).arg(qRound(size.height()));
+        }
+        const int lines = size.width() >= 0 ? 2 : 1;
+        const QSize total(kLoupeSize, kLoupeSize + lines * QFontMetrics(font()).height() + 6);
+        // Bottom-right of the cursor, flipped to stay inside the viewport.
+        const QPointF c = viewportTransform().map(cursorScenePos());
+        QPointF topLeft = c + QPointF(kLoupeOffset, kLoupeOffset);
+        if (topLeft.x() + total.width() > viewport()->width()) topLeft.setX(c.x() - kLoupeOffset - total.width());
+        if (topLeft.y() + total.height() > viewport()->height()) topLeft.setY(c.y() - kLoupeOffset - total.height());
+        box = QRect(topLeft.toPoint(), total);
+    }
+    // Repaint only the old and the new loupe areas (the frame pen reaches 1 px outside).
+    if (!loupeRect_.isEmpty() && loupeRect_ != box) viewport()->update(loupeRect_.adjusted(-2, -2, 2, 2));
+    if (!box.isEmpty()) viewport()->update(box.adjusted(-2, -2, 2, 2));
+    loupeRect_ = box;
+    loupeText_ = text;
 }
 
 QPoint EditorView::cursorPixel() const {
@@ -127,56 +178,30 @@ QPoint EditorView::cursorPixel() const {
     return QPoint(int(std::floor(p.x())), int(std::floor(p.y())));
 }
 
-QString EditorView::loupeText() const {
-    if (!loupeVisible()) return {};
-    const QPoint px = cursorPixel();
-    QString text = QStringLiteral("%1, %2").arg(px.x()).arg(px.y());
-    QSizeF size;
-    if (mode_ == Mode::Crop) {
-        size = editorScene()->cropRect().size();
-    } else if (mode_ == Mode::Create && creating_) {
-        const ItemState st = creating_->state();
-        if (st.kind == ItemKind::Line || st.kind == ItemKind::Arrow) {
-            size = QSizeF(std::abs(st.line.dx()), std::abs(st.line.dy()));
-        } else if (st.kind == ItemKind::Pen) {
-            size = QPolygonF(st.points).boundingRect().size();
-        } else {
-            size = st.rect.normalized().size();
-        }
-    } else {
-        return text;
-    }
-    return text + QStringLiteral("\n%1 × %2").arg(qRound(size.width())).arg(qRound(size.height()));
-}
-
-QRect EditorView::loupeRect() const {
-    if (!loupeVisible()) return {};
-    const int lines = loupeText().count(QLatin1Char('\n')) + 1;
-    const QSize total(kLoupeSize, kLoupeSize + lines * QFontMetrics(font()).height() + 6);
-    // Bottom-right of the cursor, flipped to stay inside the viewport.
-    const QPointF c = viewportTransform().map(cursorScenePos());
-    QPointF topLeft = c + QPointF(kLoupeOffset, kLoupeOffset);
-    if (topLeft.x() + total.width() > viewport()->width()) topLeft.setX(c.x() - kLoupeOffset - total.width());
-    if (topLeft.y() + total.height() > viewport()->height()) topLeft.setY(c.y() - kLoupeOffset - total.height());
-    return QRect(topLeft.toPoint(), total);
+void EditorView::resizeEvent(QResizeEvent* event) {
+    QGraphicsView::resizeEvent(event);
+    pointerChanged();  // the loupe flips at the viewport edges
 }
 
 void EditorView::drawForeground(QPainter* painter, const QRectF& rect) {
     QGraphicsView::drawForeground(painter, rect);
-    const QRect box = loupeRect();
-    if (box.isEmpty()) return;
+    if (loupeRect_.isEmpty()) return;
+    // Only when the exposed area reaches the loupe (other repaints skip the scene render).
+    const QRect exposed = viewportTransform().mapRect(rect).toAlignedRect();
+    if (!exposed.intersects(loupeRect_.adjusted(-2, -2, 2, 2))) return;
     // Viewport coordinates: the loupe is a view decoration, never part of the scene (export).
     painter->save();
     painter->resetTransform();
-    drawLoupe(*painter, box);
+    drawLoupe(*painter, loupeRect_);
     painter->restore();
 }
 
 void EditorView::drawLoupe(QPainter& p, const QRect& box) const {
     const QRectF loupe(box.topLeft(), QSizeF(kLoupeSize, kLoupeSize));
 
-    // Image pixels around the cursor's pixel, as the scene shows them (base image, annotations,
-    // crop shade), at 1:1; the canvas color outside the image.
+    // Image pixels around the cursor's pixel (base image and annotations, without selection
+    // handles or crop shade, which would cover the pixel under the cursor), at 1:1; the canvas
+    // color outside the image.
     const QPoint px = cursorPixel();
     QImage source(kLoupeSource, kLoupeSource, QImage::Format_ARGB32_Premultiplied);
     source.fill(backgroundBrush().color());
@@ -185,7 +210,7 @@ void EditorView::drawLoupe(QPainter& p, const QRect& box) const {
         sp.setRenderHint(QPainter::Antialiasing);
         sp.setRenderHint(QPainter::TextAntialiasing);
         const QRectF from(px.x() - kLoupeSource / 2, px.y() - kLoupeSource / 2, kLoupeSource, kLoupeSource);
-        scene()->render(&sp, QRectF(source.rect()), from, Qt::IgnoreAspectRatio);
+        editorScene()->renderClean(&sp, QRectF(source.rect()), from);
     }
     p.setRenderHint(QPainter::SmoothPixmapTransform, false);
     p.setRenderHint(QPainter::Antialiasing, false);
@@ -211,7 +236,7 @@ void EditorView::drawLoupe(QPainter& p, const QRect& box) const {
     p.drawRect(textBox);
     p.setPen(Qt::white);
     p.setFont(font());
-    p.drawText(textBox, Qt::AlignCenter, loupeText());
+    p.drawText(textBox, Qt::AlignCenter, loupeText_);
 }
 
 void EditorView::nudgeCursor(int dx, int dy) {
@@ -225,6 +250,8 @@ void EditorView::nudgeCursor(int dx, int dy) {
     ensureVisible(QRectF(p, QSizeF(0, 0)), kNudgeScrollMargin, kNudgeScrollMargin);
     nudgeScene_ = p;
     nudgeViewPos_ = mapFromScene(p);
+    nudgeGlobal_ = viewport()->mapToGlobal(QPointF(nudgeViewPos_));
+    nudgeGeneration_ = editorScene()->baseGeneration();
     nudgeActive_ = true;
     lastViewPos_ = nudgeViewPos_;
     hasCursor_ = true;
@@ -236,6 +263,8 @@ void EditorView::nudgeCursor(int dx, int dy) {
     }
     pointerChanged();
 }
+
+bool EditorView::nudgeActive() const { return nudging(); }
 
 void EditorView::scrollContentsBy(int dx, int dy) {
     QGraphicsView::scrollContentsBy(dx, dy);
@@ -249,6 +278,8 @@ bool EditorView::viewportEvent(QEvent* event) {
         hasCursor_ = false;
         nudgeActive_ = false;
         pointerChanged();
+    } else if (event->type() == QEvent::Enter) {
+        takeDrawingFocus();
     }
     return QGraphicsView::viewportEvent(event);
 }
@@ -294,7 +325,7 @@ void EditorView::zoomChanged() {
 void EditorView::mousePressEvent(QMouseEvent* event) {
     const QPointF p = eventScenePos(event);
     hasCursor_ = true;
-    if (!nudgeActive_) lastViewPos_ = event->position().toPoint();
+    if (!nudging()) lastViewPos_ = event->position().toPoint();
     struct Notify {
         EditorView* v;
         ~Notify() { v->pointerChanged(); }
@@ -396,7 +427,11 @@ void EditorView::mousePressEvent(QMouseEvent* event) {
         creating_ = new ShapeItem(st);
         scene()->clearSelection();
         scene()->addItem(creating_);
+        creatingKind_ = st.kind;
         start_ = p;
+        createEnd_ = p;
+        penLast_ = p;
+        penBounds_ = QRectF(p, QSizeF(0, 0));
         mode_ = Mode::Create;
         event->accept();
         return;
@@ -405,9 +440,16 @@ void EditorView::mousePressEvent(QMouseEvent* event) {
 }
 
 void EditorView::mouseMoveEvent(QMouseEvent* event) {
-    const QPointF p = eventScenePos(event);
+    if (atNudgePoint(event)) {
+        // The move QCursor::setPos produced after a nudge: already applied.
+        event->accept();
+        return;
+    }
+    nudgeActive_ = false;
+    const QPointF p = mapToScene(event->position().toPoint());
+    if (!hasCursor_) takeDrawingFocus();  // e.g. no Enter event after a drag outside
     hasCursor_ = true;
-    if (!nudgeActive_) lastViewPos_ = event->position().toPoint();
+    lastViewPos_ = event->position().toPoint();
     if (mode_ == Mode::Pan) {
         const QPoint pos = event->position().toPoint();
         const QPoint d = pos - panLast_;
@@ -430,6 +472,7 @@ bool EditorView::dragTo(const QPointF& p) {
             // The item left the scene mid-drag (e.g. Ctrl+Z): abandon the resize.
             mode_ = Mode::None;
             resizeItem_ = nullptr;
+            nudgeActive_ = false;
         } else {
             asAnnot(resizeItem_)->moveHandle(resizeIndex_, resizeItem_->mapFromScene(p));
         }
@@ -438,11 +481,26 @@ bool EditorView::dragTo(const QPointF& p) {
         editorScene()->setCropRect(QRectF(start_, p));
         return true;
     case Mode::Create: {
-        const ItemState st = creating_->state();
-        if (st.kind == ItemKind::Line || st.kind == ItemKind::Arrow) creating_->setLine(QLineF(start_, p));
-        else if (st.kind == ItemKind::Pen) {
-            if (QLineF(st.points.last(), p).length() >= 1.0) creating_->addPoint(p);
-        } else creating_->setRect(QRectF(start_, p));
+        if (!creating_ || creating_->scene() != scene()) {
+            // The item left the scene mid-drag: abandon the creation.
+            mode_ = Mode::None;
+            creating_ = nullptr;
+            nudgeActive_ = false;
+            return true;
+        }
+        if (creatingKind_ == ItemKind::Line || creatingKind_ == ItemKind::Arrow) {
+            creating_->setLine(QLineF(start_, p));
+        } else if (creatingKind_ == ItemKind::Pen) {
+            if (QLineF(penLast_, p).length() >= 1.0) {
+                creating_->addPoint(p);
+                penLast_ = p;
+                penBounds_ = QRectF(QPointF(std::min(penBounds_.left(), p.x()), std::min(penBounds_.top(), p.y())),
+                                    QPointF(std::max(penBounds_.right(), p.x()), std::max(penBounds_.bottom(), p.y())));
+            }
+        } else {
+            creating_->setRect(QRectF(start_, p));
+        }
+        createEnd_ = p;
         return true;
     }
     default:
@@ -454,7 +512,7 @@ void EditorView::mouseReleaseEvent(QMouseEvent* event) {
     const Mode mode = mode_;
     mode_ = Mode::None;
     eventScenePos(event);  // ends the nudge if the release comes elsewhere
-    if (!nudgeActive_) lastViewPos_ = event->position().toPoint();
+    if (!nudging()) lastViewPos_ = event->position().toPoint();
     struct Notify {
         EditorView* v;
         ~Notify() { v->pointerChanged(); }
@@ -499,6 +557,11 @@ void EditorView::mouseReleaseEvent(QMouseEvent* event) {
     case Mode::Create: {
         ShapeItem* item = creating_;
         creating_ = nullptr;
+        if (!item || item->scene() != scene()) {
+            // The item left the scene mid-drag: nothing to add.
+            event->accept();
+            return;
+        }
         ItemState st = item->state();
         bool valid;
         if (st.kind == ItemKind::Line || st.kind == ItemKind::Arrow) valid = st.line.length() >= 2;
@@ -535,8 +598,10 @@ void EditorView::wheelEvent(QWheelEvent* event) {
 void EditorView::keyPressEvent(QKeyEvent* event) {
     if (!textEditing()) {
         const int key = event->key();
+        // Plain or Shift arrows only (keypad arrows too); Ctrl/Alt/Meta+arrow keep their behaviour.
+        const Qt::KeyboardModifiers others = event->modifiers() & ~(Qt::ShiftModifier | Qt::KeypadModifier);
         if ((key == Qt::Key_Left || key == Qt::Key_Right || key == Qt::Key_Up || key == Qt::Key_Down) &&
-            arrowKeysMoveCursor() && (hasCursor_ || mode_ != Mode::None)) {
+            others == Qt::NoModifier && arrowKeysMoveCursor() && (hasCursor_ || mode_ != Mode::None)) {
             const int step = (event->modifiers() & Qt::ShiftModifier) ? kNudgeShiftStep : kNudgeStep;
             const int dx = key == Qt::Key_Left ? -step : key == Qt::Key_Right ? step : 0;
             const int dy = key == Qt::Key_Up ? -step : key == Qt::Key_Down ? step : 0;
