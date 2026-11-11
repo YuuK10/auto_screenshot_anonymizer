@@ -26,7 +26,8 @@ class CaptureOverlay;
 class RegionSession : public QObject {
     Q_OBJECT
 public:
-    RegionSession(QImage frozen, QRect frozenRect, QList<SnapWindow> windows, bool showMagnifier);
+    RegionSession(QImage frozen, QRect frozenRect, QList<SnapWindow> windows, bool showMagnifier,
+                  bool arrowKeysMoveCursor);
     ~RegionSession() override;
 
     void show();
@@ -38,9 +39,14 @@ public:
     const QImage& frozen() const { return frozen_; }
     const QRect& frozenRect() const { return frozenRect_; }  // virtual desktop, physical pixels
     bool showMagnifier() const { return showMagnifier_; }
+    bool arrowKeysMoveCursor() const { return arrowKeysMoveCursor_; }
     std::optional<QRect> snapAt(const QPoint& physical) const;
     // Hides the hover highlight on every overlay except `active` (the cursor left them).
     void setActiveOverlay(CaptureOverlay* active);
+    // Arrow keys (Shift = 10 px): moves the OS cursor by physical pixels and updates the overlay
+    // under the new position as a mouse move would. A drag stays on its start monitor. Returns
+    // false if the key is not an arrow key or the option is off.
+    bool nudgeCursor(int key, Qt::KeyboardModifiers modifiers);
 
 signals:
     void finished(const QImage& image);
@@ -53,6 +59,7 @@ private:
     QRect frozenRect_;
     QList<SnapWindow> windows_;
     bool showMagnifier_;
+    bool arrowKeysMoveCursor_;
     QList<QPointer<CaptureOverlay>> overlays_;
     bool done_ = false;
 };
@@ -64,6 +71,10 @@ public:
     CaptureOverlay(RegionSession* session, QScreen* screen, const QRect& monitor);
 
     void clearHover();
+    // Moves the overlay cursor to `physical` (clamped to this monitor) as a mouse move would.
+    void moveCursorTo(const QPoint& physical);
+    bool isPressed() const { return pressed_; }
+    const QRect& monitor() const { return monitor_; }  // physical
 
 protected:
     void paintEvent(QPaintEvent*) override;
@@ -76,6 +87,11 @@ protected:
 
 private:
     QPoint toPhysical(const QPointF& logical) const;  // clamped to the monitor
+    // toPhysical() of a mouse event, replaced by the exact OS cursor position when they differ
+    // by at most one pixel (fractional scaling rounds logical positions).
+    QPoint eventPhysical(const QPointF& logical) const;
+    // Shared by mouse moves and arrow-key nudges; `logical` drives the drag threshold.
+    void trackCursor(const QPoint& physical, const QPointF& logical);
     QRectF toLogical(const QRect& physical) const;
     void updateHover(const QPoint& physical);
     QRect selection() const;  // physical, empty if not dragging

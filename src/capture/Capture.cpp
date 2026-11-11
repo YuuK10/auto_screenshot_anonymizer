@@ -41,7 +41,7 @@ void startCapture(CaptureMode mode, const CaptureOptions& options,
 
     // Region: everything is frozen before the overlay appears.
     auto* session = new capture::RegionSession(std::move(frozen), desktop, capture::snapshotWindows(),
-                                               options.showMagnifier);
+                                               options.showMagnifier, options.arrowKeysMoveCursor);
     QObject::connect(session, &capture::RegionSession::finished, session,
                      [session, onCaptured](const QImage& image) {
                          session->deleteLater();
