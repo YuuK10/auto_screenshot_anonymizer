@@ -282,6 +282,52 @@ private slots:
         QCOMPARE(cut.x0, 60.0);
     }
 
+    // finalizeBoxes(image): padding covers the faint edges of the value and stops before the
+    // other text; a glyph cut by the box keeps being covered; plain padding without background.
+    void finalizePadding() {
+        const Scene s = makeScene(Qt::white, QColor(20, 20, 20),
+                                  {{QStringLiteral("Session: Jolly quip gyp")},
+                                   {QStringLiteral("Token="), QStringLiteral("abcXYZ123secret"), QStringLiteral(" ok")},
+                                   {QStringLiteral("Phone: 555 0199 Jg")}},
+                                  19);
+        const InkRefiner refiner(s.image, s.ocr);
+        const RectF r = refinedPart(s, refiner, 1, 1);
+        Box b;
+        b.x0 = r.x0, b.y0 = r.y0, b.x1 = r.x1, b.y1 = r.y1;
+        const QVector<Box> fin = finalizeBoxes({b}, 4, s.image);
+        QCOMPARE(fin.size(), 1);
+        const Box& f = fin.first();
+        QVERIFY(f.x0 <= b.x0 && f.y0 <= b.y0 && f.x1 >= b.x1 && f.y1 >= b.y1);
+        QVERIFY(f.x1 - f.x0 > b.x1 - b.x0);  // some padding was added
+        for (const QPoint& p : inkOf(s, s.render([](int li, int pi) { return li == 1 && pi == 1; }), 0))
+            QVERIFY2(inside(f, p), qPrintable(QStringLiteral("value pixel (%1,%2)").arg(p.x()).arg(p.y())));
+        for (const QPoint& p : inkOf(s, s.render([](int li, int pi) { return !(li == 1 && pi == 1); }), kStrongInkThreshold))
+            QVERIFY2(!inside(f, p), qPrintable(QStringLiteral("other pixel (%1,%2)").arg(p.x()).arg(p.y())));
+
+        // a box cutting a glyph: the side keeps growing over it
+        QImage img(120, 60, QImage::Format_RGB32);
+        img.fill(Qt::white);
+        {
+            QPainter p(&img);
+            p.fillRect(QRect(40, 20, 2, 10), Qt::black);
+            p.fillRect(QRect(48, 20, 20, 2), Qt::black);  // crosses the right edge of the box
+        }
+        Box cut;
+        cut.x0 = 40, cut.y0 = 20, cut.x1 = 60, cut.y1 = 30;
+        const Box c = finalizeBoxes({cut}, 4, img).first();
+        QCOMPARE(c.x1, 64.0);
+        QCOMPARE(c.x0, 36.0);
+
+        // gradient: no background, plain padding (same as the Python finalize)
+        QImage grad(120, 60, QImage::Format_RGB32);
+        for (int x = 0; x < grad.width(); ++x)
+            for (int y = 0; y < grad.height(); ++y) grad.setPixel(x, y, qRgb(x * 2, x * 2, 255 - x * 2));
+        const QVector<Box> plain = finalizeBoxes({cut}, 4, 120, 60);
+        const QVector<Box> tight = finalizeBoxes({cut}, 4, grad);
+        QCOMPARE(tight.size(), 1);
+        QCOMPARE(tight.first().rect(), plain.first().rect());
+    }
+
     // Real screenshots: every refined rule box stays inside the old box (horizontally inside the
     // old padded box: an edge that cuts a glyph moves outward to cover it), and boxes of adjacent
     // lines no longer overlap vertically.

@@ -375,9 +375,19 @@ QVector<Box> finalizeBoxes(const QVector<Box>& boxes, int padding, const QImage&
         Box n = b.normalized();
         int x0 = std::max(0, int(n.x0)), y0 = std::max(0, int(n.y0));
         int x1 = std::min(W, int(n.x1)), y1 = std::min(H, int(n.y1));  // exclusive
-        QRgb bg;
-        const QRect around = QRect(QPoint(x0 - padding, y0 - padding), QPoint(x1 + padding - 1, y1 + padding - 1));
-        if (padding <= 0 || x1 <= x0 || y1 <= y0 || !estimateBackground(img, around, kMinBackgroundShare, &bg)) {
+        // background = dominant color of the padding ring around the box
+        QRgb bg = 0;
+        bool known = false;
+        if (padding > 0 && x1 > x0 && y1 > y0) {
+            const QRect around =
+                QRect(QPoint(x0 - padding, y0 - padding), QPoint(x1 + padding - 1, y1 + padding - 1)) & img.rect();
+            BackgroundHistogram ring;
+            for (int y = around.top(); y <= around.bottom(); ++y)
+                for (int x = around.left(); x <= around.right(); ++x)
+                    if (x < x0 || x >= x1 || y < y0 || y >= y1) ring.add(pixelAt(img, x, y));
+            known = ring.result(kMinBackgroundShare, &bg);
+        }
+        if (!known) {
             padded.append(b.padded(padding, W, H));  // background unknown: plain padding
             continue;
         }

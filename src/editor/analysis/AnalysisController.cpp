@@ -75,6 +75,7 @@ public:
             return;
         }
         s.imageSize = image.size();
+        s.image = image;  // implicitly shared: tight padding needs the analyzed pixels
 
         if (!s.worker) {
             s.worker = new AnalysisWorker(deps_.detect);
@@ -121,6 +122,7 @@ private:
         bool cancelling = false;  // cancel requested for the running analysis
         AppSettings settings;  // settings of the last started run
         QSize imageSize;       // size of the last snapshot
+        QImage image;          // the last snapshot (tight padding stops before other text)
     };
 
     static void dropSession(Session& s) {
@@ -189,7 +191,8 @@ private:
         for (const Box& b : boxes)
             if (b.enabled) enabled << b;
         const QVector<Box> merged =
-            finalizeBoxes(enabled, st.padding, session->imageSize.width(), session->imageSize.height());
+            st.tightBoxes ? finalizeBoxes(enabled, st.padding, session->image)
+                          : finalizeBoxes(enabled, st.padding, session->imageSize.width(), session->imageSize.height());
 
         QVector<RedactionSpec> specs;
         for (const Box& b : merged) {
