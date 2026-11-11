@@ -20,9 +20,6 @@ namespace {
 
 // Minimum share of the pixels that the background color must cover.
 constexpr double kMinBackgroundShare = 0.5;
-// The recognizer shift is trusted when it puts at least this share of the character
-// boundaries of the line on blank columns.
-constexpr double kTrustedBoundaryShare = 0.6;
 
 inline int binOf(QRgb p) { return ((qRed(p) >> 4) << 8) | ((qGreen(p) >> 4) << 4) | (qBlue(p) >> 4); }
 
@@ -99,8 +96,6 @@ struct LineInk {
     int cx0 = 0;                 // image x of colInk[0]
     std::vector<int> colInk;     // ink pixels per column over the rows top..bottom
     double avgChar = 8;          // average character advance (pixels)
-    double shift = 0;            // x offset of the recognizer positions (see recognizerShift)
-    bool shiftTrusted = false;   // the character centers (plus shift) match the glyph gaps
 
     bool ink(int x) const {
         const int i = x - cx0;
@@ -108,118 +103,53 @@ struct LineInk {
     }
 };
 
-// Edge information for snapSpan().
-struct EdgeInfo {
-    bool trusted = false;     // the edges may snap inward (complete centers, trusted shift)
-    bool hasCenters = false;  // firstCenter / lastCenter are valid
-    double firstCenter = 0, lastCenter = 0;
-};
+// Positions from the recognizer can be off by a few pixels: glyphs this close outside an
+// edge are always included.
+constexpr int kMinOutwardWindow = 5;
 
-// Snaps the horizontal extent ex0..ex1 to the glyph clusters of the line. `est` is returned
-// unchanged when the span holds no ink.
-RectF snapSpan(const LineInk& L, double ex0, double ex1, const RectF& est, int imageWidth, const EdgeInfo& e) {
+// Snaps the horizontal extent ex0..ex1 to the glyph clusters ("clusters": runs of ink columns)
+// of the line, with one rule that never uncovers ink:
+// - ink at the edge or within the outward window (half a character, at least
+//   kMinOutwardWindow px): the edge moves outward to the outer end of the outermost cluster
+//   found there. Proportional text often has no blank column between glyphs, so a cluster
+//   can be a whole word: the move stops maxExt (two windows, at least 1.5 characters) beyond
+//   the estimate, well past the largest estimate error the window assumes;
+// - otherwise the edge moves inward through blank columns only, up to the first ink.
+// An edge never crosses ink inward. `est` is returned unchanged when the span holds no ink.
+RectF snapSpan(const LineInk& L, double ex0, double ex1, const RectF& est, int imageWidth) {
     const int lc = int(std::floor(ex0));
     const int rc = int(std::ceil(ex1)) - 1;
     if (rc < lc) return est;
-    const int maxExt = std::max(2, int(std::lround(1.5 * L.avgChar)));
-    const int halfChar = std::max(1, int(std::ceil(0.5 * L.avgChar)));
+    const int window = std::max(kMinOutwardWindow, int(std::ceil(0.5 * L.avgChar)));
+    const int maxExt = std::max(2 * window, int(std::ceil(1.5 * L.avgChar)));
 
-    // Cluster [cs, ce] around ink column c, each side searched at most maxExt columns away;
-    // a side is unbounded when the cluster goes on further (underline, touching glyphs).
-    int cs = 0, ce = 0;
-    bool boundedL = true, boundedR = true;
-    auto cluster = [&](int c) {
-        cs = c;
-        ce = c;
-        while (L.ink(cs - 1) && c - cs < maxExt) --cs;
-        while (L.ink(ce + 1) && ce - c < maxExt) ++ce;
-        boundedL = !L.ink(cs - 1);
-        boundedR = !L.ink(ce + 1);
-    };
-    // Outer edge of the cluster of ink column x (half a character beyond x when unbounded).
-    auto startOf = [&](int x) {
-        cluster(x);
-        return boundedL ? cs : x - halfChar;
-    };
-    auto endOf = [&](int x) {
-        cluster(x);
-        return boundedR ? ce : x + halfChar;
-    };
-    // Trusted estimates only: an edge that enters a single glyph by a sliver (at most a
-    // quarter of a glyph at least 4 px wide) belongs to the gap next to it.
-    auto sliver = [&](int width, int depth) { return width >= 4 && width <= 1.3 * L.avgChar && depth * 4 <= width; };
-    // Ink column nearest to x within half a character, outward side first on a tie.
-    auto nearestInk = [&](int x, int outward) {
-        if (L.ink(x)) return x;
-        for (int dist = 1; dist <= halfChar; ++dist) {
-            if (L.ink(x + outward * dist)) return x + outward * dist;
-            if (L.ink(x - outward * dist)) return x - outward * dist;
+    int left = INT_MIN;
+    for (int c = lc - window; c <= lc && left == INT_MIN; ++c)
+        if (L.ink(c)) {
+            left = c;
+            while (L.ink(left - 1) && lc - left < maxExt) --left;  // outer end of that cluster
         }
-        return INT_MIN;
-    };
-
-    int left, right;
-    if (e.trusted) {
-        if (L.ink(lc)) {
-            cluster(lc);
-            if (!boundedL) left = lc - halfChar;
-            else if (boundedR && sliver(ce - cs + 1, ce - lc + 1)) {
-                left = ce + 1;  // across the gap that follows the sliver only
-                while (left <= rc && !L.ink(left)) ++left;
-            } else left = cs;
-        } else {
-            left = lc;  // in a gap: to the first ink, across this gap only
-            while (left <= rc && !L.ink(left)) ++left;
-        }
-        // the glyph of the first character (its center) is always covered
-        if (e.hasCenters) {
-            const int x = nearestInk(int(std::floor(e.firstCenter)), -1);
-            if (x != INT_MIN) left = std::min(left, startOf(x));
-        }
-    } else {
-        // untrusted: never inward; include the glyphs within half a character outside the edge
+    if (left == INT_MIN) {
         left = lc;
-        for (int c = lc - halfChar; c <= lc; ++c)
-            if (L.ink(c)) {
-                left = startOf(c);
-                break;
-            }
+        while (left <= rc && !L.ink(left)) ++left;  // blank columns only
+        if (left > rc) return est;                  // no ink at all in the span
     }
-
-    if (e.trusted) {
-        if (L.ink(rc)) {
-            cluster(rc);
-            if (!boundedR) right = rc + halfChar;
-            else if (boundedL && sliver(ce - cs + 1, rc - cs + 1)) {
-                right = cs - 1;
-                while (right >= lc && !L.ink(right)) --right;
-            } else right = ce;
-        } else {
-            right = rc;
-            while (right >= lc && !L.ink(right)) --right;
+    int right = INT_MIN;
+    for (int c = rc + window; c >= rc && right == INT_MIN; --c)
+        if (L.ink(c)) {
+            right = c;
+            while (L.ink(right + 1) && right - rc < maxExt) ++right;
         }
-        if (e.hasCenters) {
-            const int x = nearestInk(int(std::floor(e.lastCenter)), +1);
-            if (x != INT_MIN) right = std::max(right, endOf(x));
-        }
-    } else {
+    if (right == INT_MIN) {
         right = rc;
-        for (int c = rc + halfChar; c >= rc; --c)
-            if (L.ink(c)) {
-                right = endOf(c);
-                break;
-            }
+        while (right >= left && !L.ink(right)) --right;
+        if (right < left) return est;
     }
-
     left = std::max(0, left);
     right = std::min(imageWidth - 1, right);
     if (right < left) return est;
-    bool anyInk = false;
-    for (int x = left; x <= right && !anyInk; ++x) anyInk = L.ink(x);
-    if (!anyInk) return est;  // no ink at all in the span
     return {double(left), double(L.top), double(right + 1), double(L.bottom + 1)};
 }
-
 }  // namespace
 
 int colorDistance(QRgb a, QRgb b) {
@@ -251,56 +181,11 @@ struct InkRefiner::Impl {
         return hist.result(kMinBackgroundShare, bg);
     }
 
-    // The CTC columns (character centers, and the word boxes built from them) can be offset from
-    // the glyphs by a few pixels, the same way along a line. Finds the x shift that puts the
-    // most character boundaries (midpoints between neighbouring centers) on blank columns; the
-    // middle of the best plateau centers the boundaries in the gaps. A shift other than 0 needs
-    // at least 6 boundaries and a clear gain; the result is trusted when most boundaries fall
-    // on blank columns.
-    static void recognizerShift(const OcrLine& line, LineInk& L) {
-        L.shift = 0;
-        L.shiftTrusted = false;
-        std::vector<double> bounds;
-        const Word* prev = nullptr;
-        for (const Word& w : line.words) {
-            if (w.charCenters.isEmpty() || w.charCenters.size() != w.text.toUcs4().size()) {
-                prev = nullptr;
-                continue;
-            }
-            if (prev) bounds.push_back((prev->charCenters.last() + w.charCenters.first()) / 2);
-            for (int k = 1; k < w.charCenters.size(); ++k) bounds.push_back((w.charCenters[k - 1] + w.charCenters[k]) / 2);
-            prev = &w;
-        }
-        if (bounds.size() < 6) return;
-        const int range = std::min(6, int(0.4 * L.avgChar));
-        auto score = [&](int s) {
-            int n = 0;
-            for (double b : bounds) n += L.ink(int(std::floor(b + s))) ? 0 : 1;
-            return n;
-        };
-        int best = -1;
-        std::vector<int> bestShifts;
-        for (int s = -range; s <= range; ++s) {
-            const int sc = score(s);
-            if (sc > best) {
-                best = sc;
-                bestShifts.clear();
-            }
-            if (sc == best) bestShifts.push_back(s);
-        }
-        const int s0 = score(0);
-        int kept = s0;
-        if (best > s0 + 1) {
-            // middle of the best shifts (they normally form one plateau: the width of the gaps)
-            L.shift = 0.5 * (bestShifts.front() + bestShifts.back());
-            kept = best;
-        }
-        L.shiftTrusted = kept >= kTrustedBoundaryShare * double(bounds.size());
-    }
-
     // Vertical extent: the ink rows of the line rect, split only to leave out ink that belongs
     // to another line (a run of rows nearer to the center of another line overlapping it
-    // horizontally), or after a blank gap larger than a quarter of the line height.
+    // horizontally), or after a blank gap larger than a quarter of the line height. Lines whose
+    // box overlaps this one vertically, or whose center is within half a line height, never
+    // claim ink: dots and accents of this line could be nearer to them.
     const LineInk& analyze(const OcrLine& line) const {
         auto it = cache.constFind(&line);
         if (it != cache.constEnd()) return *it;
@@ -325,10 +210,15 @@ struct InkRefiner::Impl {
                 if (!runs.empty() && runs.back().b == y - 1) runs.back().b = y;
                 else runs.push_back({y, y});
             }
-            const double selfC = (line.y0 + line.y1) / 2;
+            const double selfC = (line.y0 + line.y1) / 2, selfH = line.y1 - line.y0;
             std::vector<double> others;
-            for (const OcrLine& o : *lines)
-                if (&o != &line && o.x1 > line.x0 && o.x0 < line.x1) others.push_back((o.y0 + o.y1) / 2);
+            for (const OcrLine& o : *lines) {
+                if (&o == &line || o.x1 <= line.x0 || o.x0 >= line.x1) continue;
+                const double oc = (o.y0 + o.y1) / 2;
+                if (o.y1 > line.y0 && o.y0 < line.y1) continue;     // overlapping line box
+                if (std::abs(oc - selfC) < 0.5 * selfH) continue;  // same text row
+                others.push_back(oc);
+            }
             auto owned = [&](const Run& r) {
                 const double yc = (r.a + r.b) / 2.0, dSelf = std::abs(yc - selfC);
                 for (double oc : others)
@@ -375,7 +265,6 @@ struct InkRefiner::Impl {
                         for (int x = L.cx0; x <= cx1; ++x)
                             if (isInk(x, y, L.bg)) ++L.colInk[size_t(x - L.cx0)];
                     L.ok = true;
-                    recognizerShift(line, L);
                 }
             }
         }
@@ -390,37 +279,16 @@ InkRefiner::InkRefiner(const QImage& image, const QVector<OcrLine>& lines) : d(n
 
 InkRefiner::~InkRefiner() { delete d; }
 
-RectF InkRefiner::span(const OcrLine& line, const SpanEstimate& est) const {
-    if (d->img.isNull()) return est.box;
-    const LineInk& L = d->analyze(line);
-    if (!L.ok) return est.box;
-    // the shift only ever widens the estimate
-    const double x0 = std::min(est.box.x0, est.box.x1), x1 = std::max(est.box.x0, est.box.x1);
-    EdgeInfo e;
-    e.trusted = est.trusted && L.shiftTrusted;
-    e.hasCenters = est.trusted;
-    e.firstCenter = est.firstCenter + L.shift;
-    e.lastCenter = est.lastCenter + L.shift;
-    return snapSpan(L, std::min(x0, x0 + L.shift), std::max(x1, x1 + L.shift), est.box, d->img.width(), e);
-}
+RectF InkRefiner::span(const OcrLine& line, const SpanEstimate& est) const { return span(line, est.box); }
 
 RectF InkRefiner::span(const OcrLine& line, const RectF& est) const {
-    SpanEstimate e;
-    e.box = est;
-    return span(line, e);
-}
-
-RectF InkRefiner::wholeLine(const OcrLine& line) const {
-    const RectF est{line.x0, line.y0, line.x1, line.y1};
     if (d->img.isNull()) return est;
     const LineInk& L = d->analyze(line);
     if (!L.ok) return est;
-    // The detector line box encloses the whole line and is not offset like the recognizer
-    // positions: its edges may snap inward across the blank margin.
-    EdgeInfo e;
-    e.trusted = true;
-    return snapSpan(L, line.x0, line.x1, est, d->img.width(), e);
+    return snapSpan(L, std::min(est.x0, est.x1), std::max(est.x0, est.x1), est, d->img.width());
 }
+
+RectF InkRefiner::wholeLine(const OcrLine& line) const { return span(line, RectF{line.x0, line.y0, line.x1, line.y1}); }
 
 RectF InkRefiner::region(const RectF& r) const {
     if (d->img.isNull()) return r;
@@ -438,14 +306,7 @@ RectF InkRefiner::region(const RectF& r) const {
             const bool centerIn = cx >= n.x0 && cx <= n.x1 && cy >= n.y0 && cy <= n.y1;
             const bool mostlyIn = ix > 0 && iy > 0 && area > 0 && ix * iy >= 0.5 * area;
             if (!centerIn && !mostlyIn) continue;
-            SpanEstimate e;
-            e.box = {w.x0, w.y0, w.x1, w.y1};
-            if (!w.charCenters.isEmpty() && w.charCenters.size() == w.text.toUcs4().size()) {
-                e.trusted = true;
-                e.firstCenter = w.charCenters.first();
-                e.lastCenter = w.charCenters.last();
-            }
-            words << span(line, e);
+            words << span(line, RectF{w.x0, w.y0, w.x1, w.y1});
         }
     }
 

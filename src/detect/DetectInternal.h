@@ -95,7 +95,8 @@ RectF spanToBoxCp(const OcrLine& line, int start, int end);
 // known; otherwise it falls back to the character-count ratio, like spanToBoxCp.
 RectF spanToBoxTight(const OcrLine& line, int start, int end);
 
-// spanToBoxTight with the information the refiner needs to trust the estimate.
+// spanToBoxTight plus diagnostics about where the edges come from. InkRefiner uses only `box`:
+// its edge rule is safe for any estimate.
 struct SpanEstimate {
     RectF box;
     // true when every edge comes from complete CTC character centers (Word::charCenters)
@@ -121,12 +122,12 @@ public:
     InkRefiner(const InkRefiner&) = delete;
     InkRefiner& operator=(const InkRefiner&) = delete;
 
-    // Box of a text span of `line`. Inward snapping is used only for a trusted estimate
-    // (complete character centers and a trusted per-line shift); otherwise every edge only
-    // moves outward to cover the glyphs within half a character outside it.
-    RectF span(const OcrLine& line, const SpanEstimate& est) const;
-    // Untrusted estimate (horizontal extent est.x0..est.x1).
+    // Box of a text span of `line` whose estimated horizontal extent is est.x0..est.x1. Each
+    // edge moves outward over the glyphs at it or just outside it (half a character, at least
+    // 5 px; at most two windows or 1.5 characters beyond the estimate when glyphs touch),
+    // otherwise inward through blank columns only: it never crosses ink inward.
     RectF span(const OcrLine& line, const RectF& est) const;
+    RectF span(const OcrLine& line, const SpanEstimate& est) const;  // uses est.box
     // Ink extent of the whole line (AI whole-line fallback).
     RectF wholeLine(const OcrLine& line) const;
     // AI image region (box_2d): union of the refined OCR words inside it and of the ink of
