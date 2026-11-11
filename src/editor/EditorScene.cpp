@@ -12,6 +12,20 @@
 
 namespace aa::editor {
 
+namespace {
+
+// Crop shade: editor-only, skipped while the scene renders without decorations.
+class CropShadeItem : public QGraphicsPathItem {
+public:
+    void paint(QPainter* painter, const QStyleOptionGraphicsItem* option, QWidget* widget) override {
+        auto* es = static_cast<EditorScene*>(scene());
+        if (es && es->isExporting()) return;
+        QGraphicsPathItem::paint(painter, option, widget);
+    }
+};
+
+}  // namespace
+
 EditorScene::EditorScene(const QImage& base, QObject* parent) : QGraphicsScene(parent) {
     // Few items, and their bounding rect depends on the zoom (handle size): no BSP index.
     setItemIndexMethod(QGraphicsScene::NoIndex);
@@ -20,7 +34,7 @@ EditorScene::EditorScene(const QImage& base, QObject* parent) : QGraphicsScene(p
     pixmapItem_->setTransformationMode(Qt::FastTransformation);
     pixmapItem_->setShapeMode(QGraphicsPixmapItem::BoundingRectShape);
 
-    cropOverlay_ = new QGraphicsPathItem;
+    cropOverlay_ = new CropShadeItem;
     cropOverlay_->setZValue(std::numeric_limits<qreal>::max());
     cropOverlay_->setBrush(QColor(0, 0, 0, 120));
     QPen pen(Qt::white, 0, Qt::DashLine);
@@ -85,6 +99,15 @@ void EditorScene::clearCropRect() {
 
 bool EditorScene::hasCropRect() const {
     return cropOverlay_->isVisible() && !cropRect_.isEmpty();
+}
+
+void EditorScene::renderClean(QPainter* painter, const QRectF& target, const QRectF& source) {
+    // Only a flag read by the items' paint(): no item changes, so no repaint is scheduled
+    // (this runs inside the view's paint event).
+    const bool wasExporting = exporting_;
+    exporting_ = true;
+    render(painter, target, source, Qt::IgnoreAspectRatio);
+    exporting_ = wasExporting;
 }
 
 QImage EditorScene::renderExport() {

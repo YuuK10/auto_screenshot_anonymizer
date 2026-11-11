@@ -38,6 +38,9 @@ public:
     // Renders the base image and the annotations at 1:1, without selection handles, text
     // cursors or editor-only decorations.
     QImage renderExport();
+    // Renders `source` (scene) into `target` like renderExport (no handles, text cursors or crop
+    // shade), without changing any item. Used by the editor magnifier.
+    void renderClean(QPainter* painter, const QRectF& target, const QRectF& source);
 
 private:
     QImage base_;
