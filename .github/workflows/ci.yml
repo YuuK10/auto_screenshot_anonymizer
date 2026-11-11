@@ -1,0 +1,25 @@
+# Runs on every branch push: builds the release exe (uploaded as the "AutoAnonymizer" artifact),
+# then runs the tests. The tests wait for the build so they reuse the vcpkg packages it cached
+# (two cold jobs in parallel would each build Qt from source).
+name: CI
+
+on:
+  push:
+    branches: ['**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  # A newer push cancels an older run, except on main where every commit gets its build.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  build:
+    uses: ./.github/workflows/build.yml
+
+  test:
+    needs: build
+    uses: ./.github/workflows/test.yml

@@ -20,8 +20,15 @@ if(NOT EXISTS ${AA_ORT_DIR}/lib/onnxruntime.dll)
 endif()
 
 # --- RapidOCR models (not committed): copied from the rapidocr package into the build.
-set(AA_RAPIDOCR_MODELS_DIR
-    "$ENV{LOCALAPPDATA}/Programs/Python/Python313/Lib/site-packages/rapidocr/models"
+# The environment variable AA_RAPIDOCR_MODELS_DIR, when set, replaces the default (used by CI,
+# which downloads the three models instead of installing Python).
+if(DEFINED ENV{AA_RAPIDOCR_MODELS_DIR})
+    file(TO_CMAKE_PATH "$ENV{AA_RAPIDOCR_MODELS_DIR}" _aa_models_default)
+else()
+    set(_aa_models_default
+        "$ENV{LOCALAPPDATA}/Programs/Python/Python313/Lib/site-packages/rapidocr/models")
+endif()
+set(AA_RAPIDOCR_MODELS_DIR "${_aa_models_default}"
     CACHE PATH "Folder holding the RapidOCR .onnx models (PP-OCRv6 det/rec small, ppocr v2.0 cls)")
 set(AA_OCR_MODELS
     PP-OCRv6_det_small.onnx

@@ -1,0 +1,26 @@
+name: Save the vcpkg binary cache
+description: >
+  Saves C:\vcpkg-archives to the Actions cache when vcpkg added packages during the job
+  (compared with the count recorded by ./.github/actions/setup-build). Call it with
+  `if: always()` so packages built before a failure or a cancel are kept.
+
+runs:
+  using: composite
+  steps:
+    - name: Check for new vcpkg packages
+      id: check
+      shell: pwsh
+      run: |
+        if (-not $env:VCPKG_CACHE_FILES_BEFORE -or -not (Test-Path C:\vcpkg-archives)) {
+          Write-Host 'setup-build did not finish: nothing to save.'; exit 0
+        }
+        $n = @(Get-ChildItem C:\vcpkg-archives -Recurse -File).Count
+        Write-Host "vcpkg binary cache: $env:VCPKG_CACHE_FILES_BEFORE file(s) before, $n after"
+        if ($n -gt [int]$env:VCPKG_CACHE_FILES_BEFORE) { "changed=true" >> $env:GITHUB_OUTPUT }
+
+    - name: Save the vcpkg binary cache
+      if: steps.check.outputs.changed == 'true'
+      uses: actions/cache/save@v5
+      with:
+        path: C:\vcpkg-archives
+        key: vcpkg-${{ runner.os }}-${{ hashFiles('vcpkg.json', 'triplets/**') }}-${{ github.run_id }}-${{ github.job }}-${{ github.run_attempt }}

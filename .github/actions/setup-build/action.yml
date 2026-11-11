@@ -1,0 +1,101 @@
+name: Set up the C++ build
+description: >
+  Prepares a Windows runner for tools/build.ps1: a short-path junction (C:\aa) to the checkout,
+  vcpkg at the manifest baseline, the vcpkg binary cache (restored from the Actions cache) and
+  the three RapidOCR models (downloaded and checked by SHA-256). Must run after actions/checkout.
+  Pair it with ./.github/actions/save-vcpkg-cache at the end of the job.
+
+runs:
+  using: composite
+  steps:
+    # vcpkg's static Qt writes paths that pass 260 characters under a long checkout path
+    # (docs/PLAN.md §9 "Path length"). The build runs from C:\aa instead.
+    - name: Short path junction C:\aa
+      shell: pwsh
+      run: New-Item -ItemType Junction -Path C:\aa -Target $env:GITHUB_WORKSPACE | Out-Null
+
+    # Same vcpkg commit as the manifest baseline and docs/TOOLCHAIN.md. tools/build.ps1 reads the
+    # User-scope VCPKG_ROOT (the VS developer shell overrides the process variable).
+    - name: vcpkg at the manifest baseline
+      shell: pwsh
+      run: |
+        $baseline = (Get-Content vcpkg.json -Raw | ConvertFrom-Json).'builtin-baseline'
+        $dir = Join-Path $env:USERPROFILE 'vcpkg'
+        git clone --quiet https://github.com/microsoft/vcpkg $dir
+        if ($LASTEXITCODE -ne 0) { exit 1 }
+        git -C $dir checkout --quiet $baseline
+        if ($LASTEXITCODE -ne 0) { exit 1 }
+        & "$dir\bootstrap-vcpkg.bat" -disableMetrics
+        if ($LASTEXITCODE -ne 0) { exit 1 }
+        [Environment]::SetEnvironmentVariable('VCPKG_ROOT', $dir, 'User')
+        "VCPKG_ROOT=$dir" >> $env:GITHUB_ENV
+
+    - name: vcpkg binary cache folder
+      shell: pwsh
+      run: |
+        New-Item -ItemType Directory -Force C:\vcpkg-archives | Out-Null
+        "VCPKG_DEFAULT_BINARY_CACHE=C:\vcpkg-archives" >> $env:GITHUB_ENV
+
+    # Keys end with the run id, so there is never an exact hit: the newest cache with the same
+    # dependency hash is restored (any older vcpkg cache otherwise), and save-vcpkg-cache saves a
+    # new one only when vcpkg added packages. The first run builds Qt and OpenCV (1-3 hours).
+    - name: Restore the vcpkg binary cache
+      uses: actions/cache/restore@v5
+      with:
+        path: C:\vcpkg-archives
+        key: vcpkg-${{ runner.os }}-${{ hashFiles('vcpkg.json', 'triplets/**') }}-${{ github.run_id }}
+        restore-keys: |
+          vcpkg-${{ runner.os }}-${{ hashFiles('vcpkg.json', 'triplets/**') }}-
+          vcpkg-${{ runner.os }}-
+
+    - name: Count the restored vcpkg packages
+      shell: pwsh
+      run: |
+        $n = @(Get-ChildItem C:\vcpkg-archives -Recurse -File).Count
+        Write-Host "vcpkg binary cache: $n file(s) restored"
+        "VCPKG_CACHE_FILES_BEFORE=$n" >> $env:GITHUB_ENV
+
+    # Models of rapidocr 3.10.0 (URLs and SHA-256 from its default_models.yaml), the ones the
+    # golden tests were made with. Locally they come from the Python package (docs/BUILD.md).
+    - name: Restore the RapidOCR models
+      id: models
+      uses: actions/cache/restore@v5
+      with:
+        path: C:\ocr-models
+        key: rapidocr-models-3.10.0
+
+    - name: Download the RapidOCR models
+      if: steps.models.outputs.cache-hit != 'true'
+      shell: pwsh
+      run: |
+        $base = 'https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx'
+        New-Item -ItemType Directory -Force C:\ocr-models | Out-Null
+        @(
+          "$base/PP-OCRv6/det/PP-OCRv6_det_small.onnx",
+          "$base/PP-OCRv6/rec/PP-OCRv6_rec_small.onnx",
+          "$base/PP-OCRv4/cls/ch_ppocr_mobile_v2.0_cls_mobile.onnx"
+        ) | ForEach-Object {
+          $out = Join-Path C:\ocr-models ($_ -split '/')[-1]
+          Invoke-WebRequest -Uri $_ -OutFile $out -MaximumRetryCount 3 -RetryIntervalSec 10
+        }
+
+    - name: Check the RapidOCR models
+      shell: pwsh
+      run: |
+        $expected = @{
+          'PP-OCRv6_det_small.onnx'              = '090f04abcd9d9a7498bc4ebf677e4cb9bdce1fe4197ddb7e529f1ef44e1ff94f'
+          'PP-OCRv6_rec_small.onnx'              = '6f327246b50388f3c176ae304bd95767ea6dc0c9ae92153ef8cbe210b3c14884'
+          'ch_ppocr_mobile_v2.0_cls_mobile.onnx' = 'e47acedf663230f8863ff1ab0e64dd2d82b838fceb5957146dab185a89d6215c'
+        }
+        foreach ($name in $expected.Keys) {
+          $hash = (Get-FileHash (Join-Path C:\ocr-models $name) -Algorithm SHA256).Hash.ToLower()
+          if ($hash -ne $expected[$name]) { Write-Host "::error::SHA-256 mismatch for $name ($hash)"; exit 1 }
+        }
+        "AA_RAPIDOCR_MODELS_DIR=C:/ocr-models" >> $env:GITHUB_ENV
+
+    - name: Save the RapidOCR models
+      if: steps.models.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v5
+      with:
+        path: C:\ocr-models
+        key: rapidocr-models-3.10.0

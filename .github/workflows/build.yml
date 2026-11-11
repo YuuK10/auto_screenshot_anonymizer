@@ -1,0 +1,71 @@
+# Builds the distributable single-file exe (scripts/build-release.ps1 -> dist/AutoAnonymizer.exe)
+# and uploads it as a workflow artifact. Called by ci.yml and release.yml; can also be run by hand.
+name: Build
+
+on:
+  workflow_call:
+    inputs:
+      artifact-name:
+        description: Name of the uploaded artifact holding AutoAnonymizer.exe.
+        type: string
+        default: AutoAnonymizer
+      retention-days:
+        description: Days the artifact is kept.
+        type: number
+        default: 30
+    outputs:
+      artifact-name:
+        description: Name of the uploaded artifact holding AutoAnonymizer.exe.
+        value: ${{ jobs.build.outputs.artifact-name }}
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Release exe
+    runs-on: windows-2025
+    # The first run builds static Qt and OpenCV with vcpkg (1-3 hours); later runs restore them.
+    timeout-minutes: 360
+    outputs:
+      artifact-name: ${{ steps.name.outputs.value }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: ./.github/actions/setup-build
+
+      - name: Build dist/AutoAnonymizer.exe
+        working-directory: C:\aa
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build-release.ps1
+
+      - name: Artifact name
+        id: name
+        shell: pwsh
+        run: |
+          $name = '${{ inputs.artifact-name }}'
+          if (-not $name) { $name = 'AutoAnonymizer' }
+          "value=$name" >> $env:GITHUB_OUTPUT
+
+      - name: Upload AutoAnonymizer.exe
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.name.outputs.value }}
+          path: dist/AutoAnonymizer.exe
+          if-no-files-found: error
+          retention-days: ${{ inputs.retention-days || 30 }}
+
+      - name: Upload the build logs
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: build-logs-${{ github.run_attempt }}
+          path: |
+            build/*.log
+            ${{ env.VCPKG_ROOT }}/buildtrees/**/*.log
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - uses: ./.github/actions/save-vcpkg-cache
+        if: always()

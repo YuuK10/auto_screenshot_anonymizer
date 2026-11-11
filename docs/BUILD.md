@@ -42,7 +42,8 @@ Copied at configure time:
 
 - The RapidOCR models `PP-OCRv6_det_small.onnx`, `PP-OCRv6_rec_small.onnx` and
   `ch_ppocr_mobile_v2.0_cls_mobile.onnx`, from the cache variable `AA_RAPIDOCR_MODELS_DIR`
-  (default: the `rapidocr/models` folder of the user's Python 3.13). Override with
+  (default: the environment variable `AA_RAPIDOCR_MODELS_DIR` when set, otherwise the
+  `rapidocr/models` folder of the user's Python 3.13). Override with
   `cmake --preset default -DAA_RAPIDOCR_MODELS_DIR=C:/path/to/models`.
 
 ## 3. Build and test
@@ -97,7 +98,31 @@ its size and `dumpbin /dependents`, and fails if the exe imports anything other 
 system DLLs (including the dynamic MSVC runtime). The result runs from any folder without
 installation.
 
-## 6. Run-time files
+## 6. GitHub Actions (CI and releases)
+
+| Workflow | Trigger | What it does |
+|---|---|---|
+| `.github/workflows/ci.yml` | every push to a branch, or by hand | Calls `build.yml`, then `test.yml` (the tests wait for the build so they reuse the dependencies it cached). On `main` every run completes; on other branches a newer push cancels the older run. |
+| `.github/workflows/build.yml` | called, or by hand | `scripts/build-release.ps1`, uploads `dist/AutoAnonymizer.exe` as the artifact `AutoAnonymizer` (30 days). |
+| `.github/workflows/test.yml` | called, or by hand | `tools/build.ps1 -Test .` (preset `default`, every CTest test), uploads the logs. |
+| `.github/workflows/release.yml` | push of a tag `vX.Y.Z` | Checks the tag format and that the tagged commit is on `main` (warns when the tag differs from the CMake project version), builds, tests, then creates the GitHub release with `AutoAnonymizer.exe` and `AutoAnonymizer.exe.sha256`. |
+
+The Windows jobs (`windows-2025` runner) use `.github/actions/setup-build`: a junction `C:a` to
+the checkout (path length, PLAN.md §9), vcpkg cloned at the manifest `builtin-baseline`, the vcpkg
+binary cache in `C:cpkg-archives` restored from the Actions cache, and the three RapidOCR models
+downloaded from ModelScope (rapidocr 3.10.0 URLs) and checked by SHA-256 (no Python on the runner).
+`.github/actions/save-vcpkg-cache` saves a new cache entry only when vcpkg built new packages, even
+when the job failed. The first run builds Qt and OpenCV from source (1–3 hours, job timeout
+6 hours); later runs restore them.
+
+Publish a release:
+
+```powershell
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+## 7. Run-time files
 
 | Path | Content |
 |---|---|

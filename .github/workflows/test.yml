@@ -1,0 +1,40 @@
+# Builds the development preset and runs every CTest test (Qt Test executables in tests/,
+# headless through QT_QPA_PLATFORM=minimal). Called by ci.yml and release.yml; can also be run
+# by hand.
+name: Test
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: CTest
+    runs-on: windows-2025
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: ./.github/actions/setup-build
+
+      - name: Build and run all tests
+        working-directory: C:\aa
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File tools\build.ps1 -Test .
+
+      - name: Upload the build and test logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-logs-${{ github.run_attempt }}
+          path: |
+            build/*.log
+            ${{ env.VCPKG_ROOT }}/buildtrees/**/*.log
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - uses: ./.github/actions/save-vcpkg-cache
+        if: always()
