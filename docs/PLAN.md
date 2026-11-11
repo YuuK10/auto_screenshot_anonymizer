@@ -614,8 +614,13 @@ worktrees/branches are merged and can be removed. Check a running agent: `git lo
 
 **GitHub CI/CD (`docs/BUILD.md` §6): merged into `main` on 2026-11-11.** The user checked the CI run on GitHub
 (green). Every push now runs workflow "CI" (build + tests; artifact `AutoAnonymizer`). Nothing running locally. Left:
-1. Release: bump `project(AutoAnonymizer VERSION ...)` in `CMakeLists.txt` and `resources/app.rc` if needed,
-   then `git tag vX.Y.Z` on a `main` commit and `git push origin vX.Y.Z`; workflow "Release" publishes it.
+1. **Release v0.1.0 started 2026-11-11** (user request): annotated tag `v0.1.0` pushed on the `main`
+   commit that holds this line; it matches the CMake project version 0.1.0. Check the workflow
+   "Release" in the Actions tab; when green, the release page holds `AutoAnonymizer.exe` +
+   `AutoAnonymizer.exe.sha256`. If it fails, fix on `main`, then delete and re-push the tag
+   (`git push origin :refs/tags/v0.1.0`, `git tag -d v0.1.0`, retag) or use `v0.1.1`.
+   Next releases: bump `project(AutoAnonymizer VERSION ...)` in `CMakeLists.txt` and `resources/app.rc`,
+   then `git tag -a vX.Y.Z` on a `main` commit and `git push origin vX.Y.Z`.
 2. The worktree `.claude/worktrees/github-ci-cd-workflows-d7c5b9` can be removed.
 
 **Resize cursors (§3.21): done, merged into `main` on 2026-11-11** (commit `a34f1b7`; 0
