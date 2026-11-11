@@ -61,6 +61,14 @@ public:
         if (s.worker && s.worker->isRunning()) return;  // one analysis at a time per document
 
         s.settings = deps_.loadSettings();
+        if (const AnalysisChoice choice = doc->analysisChoice(); !choice.useSettings) {
+            if (choice.ocrRulesOnly) {
+                s.settings.detectionMode = DetectionMode::OcrRulesOnly;
+            } else if (!choice.model.isEmpty()) {
+                s.settings.detectionMode = DetectionMode::Ollama;
+                s.settings.ollamaModel = choice.model;
+            }
+        }
         const QImage image = doc->baseImage();
         if (image.isNull()) {
             doc->showStatus(QStringLiteral("Nothing to analyze."));

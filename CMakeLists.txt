@@ -24,6 +24,7 @@ enable_testing()
 
 # Module libraries. Each module owns its own CMakeLists.txt (see CLAUDE.md, file ownership).
 add_subdirectory(src/common)    # shared contracts (orchestrator)
+add_subdirectory(src/ui)        # theme, style, icons, color button (orchestrator)
 add_subdirectory(src/detect)    # OCR + rules + Ollama + redaction (agent C)
 add_subdirectory(src/editor)    # editor window (agent B)
 # Analysis integration (agent D, M4): library aa_analysis. Optional until the module exists.
@@ -33,4 +34,5 @@ endif()
 add_subdirectory(src/capture)   # hotkeys + capture overlay (agent A)
 add_subdirectory(src/settings)  # settings dialog (agent E)
 add_subdirectory(src/app)       # tray app executable (orchestrator)
+add_subdirectory(tools/ui_preview)  # dev tool: UI screenshots in light and dark mode (orchestrator)
 add_subdirectory(tests)

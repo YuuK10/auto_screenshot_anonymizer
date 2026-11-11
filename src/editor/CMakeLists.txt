@@ -11,4 +11,4 @@ add_library(aa_editor STATIC
     ImageDialogs.h ImageDialogs.cpp
 )
 target_include_directories(aa_editor PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(aa_editor PUBLIC aa_common aa_detect Qt6::Widgets)
+target_link_libraries(aa_editor PUBLIC aa_common aa_detect aa_ui Qt6::Widgets)

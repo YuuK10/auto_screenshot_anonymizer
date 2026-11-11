@@ -116,7 +116,8 @@ answers.
 
 Shared files are owned by the orchestrator only: root `CMakeLists.txt`, `CMakePresets.json`,
 `vcpkg.json`, `triplets/**`, `resources/app.*`, `src/app/**`, `src/common/**` (shared
-contracts), `tools/**` (dev build script), `tests/CMakeLists.txt`, `tests/test_common.cpp`,
+contracts), `src/ui/**` (theme, style, icons, color button), `tools/**` (dev build script,
+`ui_preview`), `tests/CMakeLists.txt`, `tests/test_common.cpp`,
 `python/make_golden.py`, `tests/golden/**`, `docs/**`, `CLAUDE.md`, `.gitignore`.
 Each module has its own `src/<module>/CMakeLists.txt`, owned by that module's agent. The root
 `CMakeLists.txt` already calls `add_subdirectory` for every module (prepared in M0).

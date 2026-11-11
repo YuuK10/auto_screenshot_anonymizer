@@ -1,6 +1,7 @@
 #include "AnalysisController.h"
 #include "DetectApi.h"
 #include "EditorApi.h"
+#include "Theme.h"
 #include "TrayApp.h"
 
 #include <QApplication>
@@ -31,6 +32,7 @@ int main(int argc, char* argv[]) {
     QApplication::setApplicationVersion(QStringLiteral(AA_VERSION));
     QApplication::setQuitOnLastWindowClosed(false);  // the tray keeps the app alive
     QApplication::setWindowIcon(aa::makeAppIcon());
+    aa::ui::installTheme(app);  // style, palette and font; follows Windows light/dark mode
 
     // Single instance: if another instance answers, tell it and exit.
     {

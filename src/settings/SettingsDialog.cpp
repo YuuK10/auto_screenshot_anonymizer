@@ -1,10 +1,13 @@
 ﻿#include "SettingsDialog.h"
 
+#include "ColorButton.h"
 #include "DetectApi.h"
 #include "FileNames.h"
 #include "HotkeyEdit.h"
 #include "HotkeyMatcher.h"
+#include "Icons.h"
 #include "SettingsApi.h"
+#include "Theme.h"
 
 #include <QCheckBox>
 #include <QColorDialog>
@@ -18,7 +21,7 @@
 #include <QMutex>
 #include <QSet>
 #include <QFileDialog>
-#include <QFontDatabase>
+#include <QFontComboBox>
 #include <QFormLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
@@ -35,6 +38,7 @@
 #include <QTabWidget>
 #include <QTableWidget>
 #include <QThread>
+#include <QToolButton>
 #include <QUrl>
 #include <QVBoxLayout>
 
@@ -90,15 +94,16 @@ SettingsDialog::SettingsDialog(const AppSettings& settings, QWidget* parent, boo
     : QDialog(parent), base_(settings) {
     setWindowTitle(QStringLiteral("Auto Anonymizer Settings"));
     tabs_ = new QTabWidget(this);
-    tabs_->addTab(buildGeneralTab(), QStringLiteral("General"));
-    tabs_->addTab(buildHotkeysTab(), QStringLiteral("Hotkeys"));
-    tabs_->addTab(buildOutputTab(), QStringLiteral("Output"));
-    tabs_->addTab(buildEditorTab(), QStringLiteral("Editor"));
-    tabs_->addTab(buildDetectionTab(), QStringLiteral("Detection"));
+    tabs_->setDocumentMode(true);
+    tabs_->addTab(buildGeneralTab(), ui::icon(ui::Icon::Settings), QStringLiteral("General"));
+    tabs_->addTab(buildHotkeysTab(), ui::icon(ui::Icon::Keyboard), QStringLiteral("Hotkeys"));
+    tabs_->addTab(buildOutputTab(), ui::icon(ui::Icon::Save), QStringLiteral("Output"));
+    tabs_->addTab(buildEditorTab(), ui::icon(ui::Icon::Pen), QStringLiteral("Editor"));
+    tabs_->addTab(buildDetectionTab(), ui::icon(ui::Icon::Analyze), QStringLiteral("Detection"));
 
     errorLabel_ = new QLabel(this);
     errorLabel_->setObjectName(QStringLiteral("errorLabel"));
-    errorLabel_->setStyleSheet(QStringLiteral("color: #c62828;"));
+    ui::setTextRole(errorLabel_, ui::TextRole::Danger);
     errorLabel_->setWordWrap(true);
     errorLabel_->hide();
 
@@ -144,8 +149,11 @@ QWidget* SettingsDialog::buildHotkeysTab() {
         edit = new HotkeyEdit;
         edit->setObjectName(name);
         edit->setSequence(value);
-        auto* clear = new QPushButton(QStringLiteral("Clear"));
-        connect(clear, &QPushButton::clicked, edit, &HotkeyEdit::clearSequence);
+        auto* clear = new QToolButton;
+        clear->setIcon(ui::icon(ui::Icon::Cancel));
+        clear->setAutoRaise(true);
+        clear->setToolTip(QStringLiteral("Clear (disables this hotkey)"));
+        connect(clear, &QToolButton::clicked, edit, &HotkeyEdit::clearSequence);
         auto* box = new QHBoxLayout;
         box->addWidget(edit, 1);
         box->addWidget(clear);
@@ -159,6 +167,7 @@ QWidget* SettingsDialog::buildHotkeysTab() {
         "Click a field and press the key combination (PrintScreen is supported). "
         "Backspace or Clear disables the hotkey."));
     help->setWordWrap(true);
+    ui::setTextRole(help, ui::TextRole::Muted);
     form->addRow(help);
     return page;
 }
@@ -169,7 +178,7 @@ QWidget* SettingsDialog::buildOutputTab() {
 
     saveFolder_ = new QLineEdit(base_.saveFolder);
     saveFolder_->setObjectName(QStringLiteral("saveFolder"));
-    auto* browse = new QPushButton(QStringLiteral("Browse..."));
+    auto* browse = new QPushButton(ui::icon(ui::Icon::Folder), QStringLiteral("Browse..."));
     connect(browse, &QPushButton::clicked, this, [this] {
         const QString dir = QFileDialog::getExistingDirectory(this, QStringLiteral("Quick-save folder"),
                                                               saveFolder_->text());
@@ -188,7 +197,7 @@ QWidget* SettingsDialog::buildOutputTab() {
     filenamePreview_->setTextInteractionFlags(Qt::TextSelectableByMouse);
     form->addRow(QStringLiteral("Preview:"), filenamePreview_);
     auto* tokens = new QLabel(QStringLiteral("Tokens: {yyyy} {MM} {dd} {HH} {mm} {ss}"));
-    tokens->setStyleSheet(QStringLiteral("color: gray;"));
+    ui::setTextRole(tokens, ui::TextRole::Muted);
     form->addRow(QString(), tokens);
 
     format_ = new QComboBox;
@@ -210,8 +219,8 @@ QWidget* SettingsDialog::buildOutputTab() {
 QWidget* SettingsDialog::buildEditorTab() {
     auto* page = new QWidget;
     auto* form = new QFormLayout(page);
-    strokeColor_ = makeColorButton(base_.strokeColor);
-    fillColor_ = makeColorButton(base_.fillColor);
+    strokeColor_ = makeColorButton(QStringLiteral("Stroke color"), base_.strokeColor, false, true);
+    fillColor_ = makeColorButton(QStringLiteral("Fill color"), base_.fillColor, true, true);
     form->addRow(QStringLiteral("Stroke color:"), strokeColor_);
     form->addRow(QStringLiteral("Fill color:"), fillColor_);
 
@@ -220,11 +229,12 @@ QWidget* SettingsDialog::buildEditorTab() {
     lineWidth_->setValue(base_.lineWidth);
     form->addRow(QStringLiteral("Line width:"), lineWidth_);
 
-    // Plain editable combo (not QFontComboBox): keeps the stored family even if not installed.
-    fontFamily_ = new QComboBox;
-    fontFamily_->setEditable(true);
-    fontFamily_->addItems(QFontDatabase::families());
-    fontFamily_->setCurrentText(base_.fontFamily);
+    // Font list with previews. Editable and filled with setEditText, so a stored family that is
+    // not installed is kept as typed.
+    auto* fontCombo = new QFontComboBox;
+    fontCombo->setEditable(true);
+    fontCombo->setEditText(base_.fontFamily);
+    fontFamily_ = fontCombo;
     form->addRow(QStringLiteral("Font:"), fontFamily_);
 
     fontSize_ = new QSpinBox;
@@ -233,8 +243,10 @@ QWidget* SettingsDialog::buildEditorTab() {
     form->addRow(QStringLiteral("Font size:"), fontSize_);
 
     redactionStyle_ = new QComboBox;
-    redactionStyle_->addItem(QStringLiteral("Pixelate"), static_cast<int>(RedactionStyle::Pixelate));
-    redactionStyle_->addItem(QStringLiteral("Solid box"), static_cast<int>(RedactionStyle::SolidBox));
+    redactionStyle_->addItem(ui::icon(ui::Icon::Pixelate), QStringLiteral("Pixelate"),
+                             static_cast<int>(RedactionStyle::Pixelate));
+    redactionStyle_->addItem(ui::icon(ui::Icon::SolidBox), QStringLiteral("Solid box"),
+                             static_cast<int>(RedactionStyle::SolidBox));
     redactionStyle_->setCurrentIndex(base_.redactionStyle == RedactionStyle::SolidBox ? 1 : 0);
     form->addRow(QStringLiteral("Default redaction style:"), redactionStyle_);
     return page;
@@ -257,18 +269,20 @@ QWidget* SettingsDialog::buildDetectionTab() {
     host_->setObjectName(QStringLiteral("ollamaHost"));
     ai->addRow(QStringLiteral("Ollama host:"), host_);
 
+    // Drop-down of the installed models (GET /api/tags). The stored model stays in the list even
+    // when it is not installed; the status line below says so.
     model_ = new QComboBox;
-    model_->setEditable(true);  // free text allowed (model not pulled yet, list unavailable)
     model_->setObjectName(QStringLiteral("model"));
-    model_->setCurrentText(base_.ollamaModel);
-    refreshModels_ = new QPushButton(QStringLiteral("Refresh"));
+    if (!base_.ollamaModel.isEmpty()) model_->addItem(base_.ollamaModel);
+    refreshModels_ = new QPushButton(ui::icon(ui::Icon::Refresh), QStringLiteral("Refresh"));
+    refreshModels_->setToolTip(QStringLiteral("Reload the list of installed models from Ollama"));
     connect(refreshModels_, &QPushButton::clicked, this, &SettingsDialog::refreshModels);
     auto* modelRow = new QHBoxLayout;
     modelRow->addWidget(model_, 1);
     modelRow->addWidget(refreshModels_);
     ai->addRow(QStringLiteral("Model:"), modelRow);
     modelStatus_ = new QLabel;
-    modelStatus_->setStyleSheet(QStringLiteral("color: gray;"));
+    ui::setTextRole(modelStatus_, ui::TextRole::Muted);
     modelStatus_->setWordWrap(true);
     ai->addRow(QString(), modelStatus_);
 
@@ -296,6 +310,7 @@ QWidget* SettingsDialog::buildDetectionTab() {
     auto* cat = new QVBoxLayout(catBox);
     categories_ = new QListWidget;
     categories_->setObjectName(QStringLiteral("categories"));
+    categories_->setMinimumHeight(150);
     for (const QString& c : sensitiveCategories()) {
         auto* item = new QListWidgetItem(c, categories_);
         item->setFlags(item->flags() | Qt::ItemIsUserCheckable);
@@ -304,8 +319,8 @@ QWidget* SettingsDialog::buildDetectionTab() {
     auto setAll = [this](Qt::CheckState state) {
         for (int i = 0; i < categories_->count(); ++i) categories_->item(i)->setCheckState(state);
     };
-    auto* all = new QPushButton(QStringLiteral("All"));
-    auto* none = new QPushButton(QStringLiteral("None"));
+    auto* all = new QPushButton(ui::icon(ui::Icon::Check), QStringLiteral("All"));
+    auto* none = new QPushButton(ui::icon(ui::Icon::Remove), QStringLiteral("None"));
     connect(all, &QPushButton::clicked, this, [setAll] { setAll(Qt::Checked); });
     connect(none, &QPushButton::clicked, this, [setAll] { setAll(Qt::Unchecked); });
     auto* catButtons = new QHBoxLayout;
@@ -328,7 +343,7 @@ QWidget* SettingsDialog::buildDetectionTab() {
     pixelSize_->setSuffix(QStringLiteral(" px"));
     pixelSize_->setValue(base_.pixelSize);
     red->addRow(QStringLiteral("Pixel size:"), pixelSize_);
-    boxColor_ = makeColorButton(base_.boxColor);
+    boxColor_ = makeColorButton(QStringLiteral("Box color"), base_.boxColor, false, false);
     red->addRow(QStringLiteral("Box color:"), boxColor_);
     middle->addWidget(redBox, 1);
     layout->addLayout(middle);
@@ -347,8 +362,8 @@ QWidget* SettingsDialog::buildDetectionTab() {
     rules_->installEventFilter(this);  // Enter must not press OK (see eventFilter)
     rl->addWidget(rules_);
 
-    auto* add = new QPushButton(QStringLiteral("Add"));
-    auto* remove = new QPushButton(QStringLiteral("Remove"));
+    auto* add = new QPushButton(ui::icon(ui::Icon::Add), QStringLiteral("Add rule"));
+    auto* remove = new QPushButton(ui::icon(ui::Icon::Delete), QStringLiteral("Remove"));
     connect(add, &QPushButton::clicked, this, [this] {
         addRuleRow(CustomRule{});
         rules_->setCurrentCell(rules_->rowCount() - 1, PatternCol);
@@ -382,25 +397,15 @@ QWidget* SettingsDialog::buildDetectionTab() {
 
 // ---------------------------------------------------------------- helpers
 
-QPushButton* SettingsDialog::makeColorButton(const QColor& color) {
-    auto* button = new QPushButton;
-    button->setMinimumWidth(90);
-    setButtonColor(button, color);
-    connect(button, &QPushButton::clicked, this, [this, button] {
-        const QColor current = button->property("color").value<QColor>();
-        const QColor c = QColorDialog::getColor(current, this, QStringLiteral("Choose a color"),
-                                                QColorDialog::ShowAlphaChannel);
-        if (c.isValid()) setButtonColor(button, c);
-    });
+ui::ColorButton* SettingsDialog::makeColorButton(const QString& title, const QColor& color, bool allowNone,
+                                                 bool allowAlpha) {
+    ui::ColorButton::Options o;
+    o.allowNone = allowNone;
+    o.allowAlpha = allowAlpha;
+    o.showName = true;
+    auto* button = new ui::ColorButton(title, o);
+    button->setColor(color);
     return button;
-}
-
-void SettingsDialog::setButtonColor(QPushButton* button, const QColor& color) {
-    button->setProperty("color", color);
-    button->setText(color.name(color.alpha() < 255 ? QColor::HexArgb : QColor::HexRgb));
-    const QColor text = color.lightness() > 128 ? Qt::black : Qt::white;
-    button->setStyleSheet(QStringLiteral("background-color: %1; color: %2;")
-                              .arg(color.name(QColor::HexArgb), text.name()));
 }
 
 void SettingsDialog::addRuleRow(const CustomRule& rule) {
@@ -466,7 +471,7 @@ void SettingsDialog::updateRuleTest() {
         const CustomRule rule = ruleAt(row);
         const QString err = rule.pattern.isEmpty() ? QString() : customRuleError(rule);
         if (item) {
-            item->setBackground(err.isEmpty() ? QBrush() : QBrush(QColor(255, 205, 210)));
+            item->setBackground(err.isEmpty() ? QBrush() : QBrush(ui::tokens().dangerSoft));
             item->setToolTip(err);
         }
         if (!err.isEmpty()) {
@@ -491,14 +496,17 @@ void SettingsDialog::updateRuleTest() {
             qsizetype j = k;
             while (j < text.size() && hit[j] == hit[k]) ++j;
             const QString part = text.mid(k, j - k).toHtmlEscaped();
-            html += hit[k] ? QStringLiteral("<span style=\"background-color:#ffeb3b;\">%1</span>").arg(part) : part;
+            html += hit[k] ? QStringLiteral("<span style=\"background-color:%1; color:%2;\">%3</span>")
+                                 .arg(ui::tokens().match.name(), ui::tokens().onMatch.name(), part)
+                           : part;
             k = j;
         }
         html = QStringLiteral("<code>%1</code><br>%2 match(es)").arg(html).arg(matches);
     }
     if (!problems.isEmpty()) {
         if (!html.isEmpty()) html += QStringLiteral("<br>");
-        html += QStringLiteral("<span style=\"color:#c62828;\">%1</span>").arg(problems.join(QStringLiteral("<br>")));
+        html += QStringLiteral("<span style=\"color:%1;\">%2</span>")
+                    .arg(ui::tokens().danger.name(), problems.join(QStringLiteral("<br>")));
     }
     ruleTestResult_->setText(html);
 }
@@ -581,7 +589,8 @@ void SettingsDialog::setModels(const QStringList& models, const QString& error) 
     const QString current = model_->currentText();
     model_->clear();
     model_->addItems(models);
-    model_->setCurrentText(current);  // keep the user's choice, even if not installed
+    if (!current.isEmpty() && !models.contains(current)) model_->insertItem(0, current);  // keep the choice
+    model_->setCurrentText(current);
     if (!error.isEmpty())
         modelStatus_->setText(QStringLiteral("Could not load the model list: %1").arg(error));
     else if (models.isEmpty())
@@ -612,8 +621,8 @@ AppSettings SettingsDialog::values() const {
     s.defaultFormat = format_->currentData().toString();
     s.jpgQuality = jpgQuality_->value();
 
-    s.strokeColor = strokeColor_->property("color").value<QColor>();
-    s.fillColor = fillColor_->property("color").value<QColor>();
+    s.strokeColor = strokeColor_->color();
+    s.fillColor = fillColor_->color();
     s.lineWidth = lineWidth_->value();
     s.fontFamily = fontFamily_->currentText().trimmed();
     s.fontSize = fontSize_->value();
@@ -630,7 +639,7 @@ AppSettings SettingsDialog::values() const {
         if (categories_->item(i)->checkState() == Qt::Checked) s.enabledCategories << categories_->item(i)->text();
     s.padding = padding_->value();
     s.pixelSize = pixelSize_->value();
-    s.boxColor = boxColor_->property("color").value<QColor>();
+    s.boxColor = boxColor_->color();
     s.customRules = rules();
     return s;
 }

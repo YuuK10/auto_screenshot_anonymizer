@@ -1,6 +1,7 @@
 #include "TrayApp.h"
 
 #include "Autostart.h"
+#include "Icons.h"
 #include "EditorApi.h"
 #include "SettingsApi.h"
 
@@ -67,19 +68,23 @@ bool TrayApp::start() {
     }
 
     menu_ = new QMenu;
-    menu_->addAction(QStringLiteral("Capture region"), this, [this] { captureFromTray(CaptureMode::Region); });
-    menu_->addAction(QStringLiteral("Capture full screen"), this,
+    using aa::ui::Icon;
+    using aa::ui::icon;
+    menu_->addAction(icon(Icon::CaptureRegion), QStringLiteral("Capture region"), this,
+                     [this] { captureFromTray(CaptureMode::Region); });
+    menu_->addAction(icon(Icon::CaptureScreen), QStringLiteral("Capture full screen"), this,
                      [this] { captureFromTray(CaptureMode::FullScreen); });
-    menu_->addAction(QStringLiteral("Capture all monitors"), this,
+    menu_->addAction(icon(Icon::CaptureAll), QStringLiteral("Capture all monitors"), this,
                      [this] { captureFromTray(CaptureMode::AllMonitors); });
     menu_->addSeparator();
-    menu_->addAction(QStringLiteral("Open image..."), this, &TrayApp::openImageFile);
-    menu_->addAction(QStringLiteral("Edit image from clipboard"), this, &TrayApp::editClipboardImage);
+    menu_->addAction(icon(Icon::OpenImage), QStringLiteral("Open image..."), this, &TrayApp::openImageFile);
+    menu_->addAction(icon(Icon::Clipboard), QStringLiteral("Edit image from clipboard"), this,
+                     &TrayApp::editClipboardImage);
     menu_->addSeparator();
-    menu_->addAction(QStringLiteral("Settings..."), this, &TrayApp::showSettings);
-    menu_->addAction(QStringLiteral("About AutoAnonymizer..."), this, &TrayApp::showAbout);
+    menu_->addAction(icon(Icon::Settings), QStringLiteral("Settings..."), this, &TrayApp::showSettings);
+    menu_->addAction(icon(Icon::About), QStringLiteral("About AutoAnonymizer..."), this, &TrayApp::showAbout);
     menu_->addSeparator();
-    menu_->addAction(QStringLiteral("Exit"), this, &TrayApp::exitApp);
+    menu_->addAction(icon(Icon::Exit), QStringLiteral("Exit"), this, &TrayApp::exitApp);
 
     tray_ = new QSystemTrayIcon(makeAppIcon(), this);
     tray_->setToolTip(QStringLiteral("AutoAnonymizer"));

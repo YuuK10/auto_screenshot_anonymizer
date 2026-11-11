@@ -5,6 +5,6 @@ add_library(aa_settings STATIC
 )
 target_include_directories(aa_settings PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(aa_settings
-    PUBLIC aa_common aa_detect Qt6::Widgets
+    PUBLIC aa_common aa_detect aa_ui Qt6::Widgets
     # aa_capture: parseHotkey() so the dialog accepts exactly what the hotkey hook can parse.
     PRIVATE aa_capture user32)

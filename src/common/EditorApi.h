@@ -28,6 +28,14 @@ void openEditor(const QImage& image, const EditorOptions& options = {});
 // Number of editor windows currently open (the tray uses it, e.g. on exit).
 int openEditorCount();
 
+// Detection backend chosen in one editor window (Analyze drop-down), overriding the settings
+// for that window only. Added 2026-11-11 (UI redesign, docs/PLAN.md §3.18).
+struct AnalysisChoice {
+    bool useSettings = true;    // true: mode and model come from AppSettings
+    bool ocrRulesOnly = false;  // when !useSettings: OCR + rules without the AI
+    QString model;              // when !useSettings && !ocrRulesOnly: Ollama model name
+};
+
 // View of one editor window for the analysis integration. Valid until
 // AnalysisHandler::closing is called for it. All methods must be called on the GUI thread.
 class IEditorDocument {
@@ -48,6 +56,8 @@ public:
     virtual void showStatus(const QString& message, int timeoutMs = 5000) = 0;
     // Window to use as parent for dialogs / message boxes.
     virtual QWidget* window() = 0;
+    // Backend override chosen in this window; the default keeps the settings.
+    virtual AnalysisChoice analysisChoice() const { return {}; }
 };
 
 // Set once at startup by the app. The editor calls:

@@ -23,6 +23,10 @@ class QSpinBox;
 class QTabWidget;
 class QTableWidget;
 
+namespace aa::ui {
+class ColorButton;
+}
+
 namespace aa::settings {
 
 class HotkeyEdit;
@@ -75,8 +79,7 @@ private:
     QWidget* buildOutputTab();
     QWidget* buildEditorTab();
     QWidget* buildDetectionTab();
-    QPushButton* makeColorButton(const QColor& color);
-    void setButtonColor(QPushButton* button, const QColor& color);
+    ui::ColorButton* makeColorButton(const QString& title, const QColor& color, bool allowNone, bool allowAlpha);
     void addRuleRow(const CustomRule& rule);
     CustomRule ruleAt(int row) const;
     QVector<CustomRule> rules() const;
@@ -107,8 +110,8 @@ private:
     QComboBox* format_ = nullptr;
     QSpinBox* jpgQuality_ = nullptr;
     // Editor
-    QPushButton* strokeColor_ = nullptr;
-    QPushButton* fillColor_ = nullptr;
+    ui::ColorButton* strokeColor_ = nullptr;
+    ui::ColorButton* fillColor_ = nullptr;
     QSpinBox* lineWidth_ = nullptr;
     QComboBox* fontFamily_ = nullptr;
     QSpinBox* fontSize_ = nullptr;
@@ -125,7 +128,7 @@ private:
     QListWidget* categories_ = nullptr;
     QSpinBox* padding_ = nullptr;
     QSpinBox* pixelSize_ = nullptr;
-    QPushButton* boxColor_ = nullptr;
+    ui::ColorButton* boxColor_ = nullptr;
     QTableWidget* rules_ = nullptr;
     QLineEdit* ruleTestInput_ = nullptr;
     QLabel* ruleTestResult_ = nullptr;

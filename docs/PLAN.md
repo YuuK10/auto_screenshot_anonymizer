@@ -198,6 +198,43 @@ Important: the user interrupted the first install attempt to have this document 
 Before running any install command, tell the user which command will run (Build Tools needs a UAC
 prompt they must accept).
 
+### 3.18 UI redesign (decided with the user on 2026-11-11)
+
+Request: a more professional look, with proper icons, a second toolbar that shows only the
+settings of the selected tool, every tool reachable even in a small window, drop-down lists where
+they help (font, Ollama model...) and visible spin box arrows, especially in dark mode.
+Choices made by the user (all four were the recommended options):
+
+- **Layout: vertical tool rail.** Drawing tools in an icon column on the left (Select | Frame,
+  Filled rectangle, Ellipse, Line, Arrow, Pen, Text | Redact, Crop; one-letter shortcuts V R F E L
+  A P T O C). Top: an actions bar (Copy, Save ▾ (Save / Save as), Undo, Redo, Scale, Expand, Bring
+  forward, Send backward, Delete, then Analyze ▾ on the right) and below it the **contextual
+  properties bar** (only the groups the current tool or selection uses; a hint when nothing
+  applies; Apply / Cancel for crop). Zoom moved to an editable drop-down in the status bar (Fit,
+  25-400 %). When the window is narrow, the labels of Copy / Save / Analyze disappear first, then
+  Qt's toolbar overflow button (drawn as "⋯") holds the remaining actions.
+- **Theme: follows Windows light/dark, with the app's own palette** (Fusion + `AppStyle` proxy
+  style, `src/ui/`). Neutrals = blue-grey slate of the app icon's pixel block, single accent = the
+  icon's blue, used only for what is active (current tool, focus, Analyze, OK, checked boxes).
+  The active tool gets the icon's viewfinder corners as its marker. Spin box and combo arrows are
+  drawn by the style as theme-colored chevrons on 20-24 px wide buttons (style sheets cannot
+  recolor them without image files: checked in `qstylesheetstyle.cpp`).
+- **Labels: icon + text for the main actions** (Copy, Save, Analyze), icon only with tooltips
+  (name + shortcut) everywhere else.
+- **Ollama model drop-down in the settings and in the editor.** Settings: a non-editable list of
+  the installed models (the stored model stays in the list even if not installed). Editor: the
+  Analyze ▾ menu runs the analysis with the settings default, another installed model, or
+  "OCR + rules only"; the choice holds for that editor window only (contract
+  `AnalysisChoice` / `IEditorDocument::analysisChoice()` in `src/common/EditorApi.h`).
+- Other drop-downs: color buttons open a preset palette (16 colors, "None" where transparency
+  makes sense, "Custom color..."); font with previews (`QFontComboBox`, editor and settings);
+  font size presets (editable); arrow heads and redaction style with icons.
+- Icons are drawn in code (`src/ui/Icons.cpp`, 24-unit grid, round 1.8-unit strokes): no icon
+  font or SVG module, sharp at any DPI, recolored live by the theme. Tray menu entries and the
+  settings tabs got icons too.
+- Dev tool `ui_preview` (`tools/ui_preview/`) renders the editor and the settings in both themes
+  to PNG files: `build/default/bin/ui_preview.exe samples/contact_card.png <folder>`.
+
 ---
 
 ## 4. Environment facts (checked 2026-11-10)
@@ -273,6 +310,7 @@ src/editor/       EditorWindow, CanvasView, CanvasScene,
 src/detect/       Models (Box, Word, OcrLine), OrtLoader, OcrEngine (det / cls / rec + word boxes),
                   Rules, Detector, OllamaClient, Redact (mergeBoxes, pixelate, solid), AnalysisWorker
 src/settings/     SettingsDialog (tabs: General, Hotkeys, Output, Editor, Detection)
+src/ui/           Theme (light/dark tokens), AppStyle (Fusion proxy), Icons (vector), ColorButton
 tests/            test_rules, test_spans, test_merge, test_redact, test_ocr_smoke
 python/           anonymize.py, auto_anonymizer/, make_samples.py, compare_detection.py
 samples/          shared test images (stay at repo root)
@@ -453,6 +491,15 @@ Port 1:1, using the Python files as the spec:
   built from an LF copy: "Restored 0 package(s)" and Qt was about to be rebuilt from source.
   `.gitattributes` now forces `triplets/*.cmake text eol=lf`. If a configure log shows
   "Restored 0 package(s)", compare `sha1sum triplets/*` with a worktree that restored fine.
+- Path length: vcpkg's Qt install writes files such as
+  `build\vcpkg_installed\x64-windows-static-release\Qt6\plugins\platforms\objects-Release\QWindowsDirect2DIntegrationPlugin_init\QWindowsDirect2DIntegrationPlugin_init.cpp.obj`.
+  Under a long worktree name (e.g. `.claude\worktrees\frontend-redesign-professional-54fba6`)
+  the full path passes 260 characters and the configure fails with "The system cannot find the
+  path specified". Fix used on 2026-11-11: delete `build\`, create a short junction
+  (`New-Item -ItemType Junction -Path C:\Users\LOICS\Dev\aa-redesign -Target <worktree>`) and run
+  `tools/build.ps1` from the junction path. Remove the junction with
+  `cmd /c rmdir C:\Users\LOICS\Dev\aa-redesign` (removes the link only). Never use
+  `Remove-Item -Recurse` on it: PowerShell 5.1 would delete the worktree's files through it.
 
 ---
 
@@ -502,6 +549,7 @@ worktrees/branches are merged and can be removed. Check a running agent: `git lo
 | 2026-11-11 | Verification manual checklist | **Passed** | User clicked, Claude guided, on the portable release exe (code `75debfd`), with the user's own `settings.ini` (auto-analyze ON, `think=true`, `gemma4:e4b`). Capture + editor items of §8 (snapping, loupe, multi-monitor, full screen/all monitors, every tool, handles, undo/redo, crop/scale/expand, copy to Paint, quick save, Save as PNG/JPG, two editors) were already passed in the M1 + M2 check. Batch 1: PrtSc with the Win11 "Print screen opens screen capture" setting **ON** → our overlay; tray *Capture full screen* (menu not in the grab) + auto-analyze adds boxes; tray *Capture region* (menu not in the overlay); *About AutoAnonymizer...* (version, settings path, licences). Batch 2 (Ollama running, `samples/contact_card.png`): Analyze (progress + stage text, editing still possible, dashed marker, tooltip, one Ctrl+Z removes all / Ctrl+Y restores), Cancel adds nothing, crop during analysis → results discarded + re-run question → re-run works. Batch 3: Ollama quit → Analyze offers the OCR + rules fallback, which adds the rule boxes; model-list Refresh shows an error, then lists the models after Ollama restarts; hotkey field records `Print`; regex tester matches; General/Output/Editor tabs OK; *Start with Windows* writes HKCU `Run` value `AutoAnonymizer` = quoted exe path. Batch 4: unticking removes the `Run` value; `.webp` opens (Open image + drag & drop); *Save as* WebP → lossless file (`RIFF`/`WEBP`/`VP8L`). Batch 5: tray Exit during an analysis quits within ~3 s with no error; PrtSc then opens the Snipping Tool again (hook removed); Windows setting turned OFF again (registry 0 checked). Findings: (1) pressing **Enter** in the regex test field triggers the default OK button and saves the dialog (user wants Enter there not to close it) → package `V1-fixes`; (2) deleting custom rules left stale `customRules\N\...` rows in the INI (harmless, `size` governs) → fixed by the orchestrator in `src/common/AppSettings.cpp` (`save()` removes the group first) + new `test_common` case `settingsSaveDropsRemovedCustomRules`; (3) parity script reads the user's settings → `V1-fixes`. |
 | 2026-11-11 | Release to `main` | Done | User asked to merge into `main`. `main` (`d79353f`, the original Python CLI) had no other commits, so it was fast-forwarded to the verified feature branch (this commit) in the root checkout and pushed (`git push origin main`). `claude/ai-screenshot-app-0502e3` points to the same commit. Build of `main` (`e1d21bb`) in the root checkout: `tools/build.ps1 -Test .` 0 warnings, 15/15 pass; `scripts/build-release.ps1` → `dist/AutoAnonymizer.exe` 70.2 MB, system DLLs only. |
 | 2026-11-11 | V1-fixes | **Merged** | Agent (Opus, medium, worktree `agent-a308cedd8136bfe04`): Settings dialog event filter eats Return/Enter in the rule test field and the rules table (the table opens the current cell editor, only when the table itself has focus; an open cell editor still commits; other fields keep Enter = OK); `python/compare_detection.py` runs the CLI with `APPDATA` = an empty temporary folder. New `test_settings` cases `enterInRuleTestFieldKeepsDialogOpen`, `enterInRulesTableKeepsDialogOpen`, `enterInRuleSpinBoxOpensNoEditor`, `enterInOtherFieldStillAccepts`. Sonnet review: 0 blocking; 1 risk fixed (d800fb3: Enter ignored by the group spin box bubbled to the table and opened another cell's editor). After merge 3a94eee: `tools/build.ps1 -Test .` 0 warnings, 15/15 pass; `py -3.13 python/compare_detection.py` = PARITY OK **with the user's customised settings file in place**. Not re-checked by hand: Enter in the dialog (covered by the tests). |
+| 2026-11-11 | UI redesign | Done, not yet checked by hand | New session, worktree `.claude/worktrees/frontend-redesign-professional-54fba6`, branch `claude/frontend-redesign-professional-54fba6` (from `main` `498b0f6`). Done by the orchestrator alone (no agent): decisions in §3.18. New module `src/ui/` (`aa_ui`: `Theme`, `AppStyle`, `Icons`, `ColorButton`), editor window rebuilt (tool rail, actions bar, contextual properties bar, Analyze ▾ model menu, zoom drop-down), settings dialog restyled (model drop-down, font previews, color drop-downs, tab icons), tray menu icons, `aa::ui::installTheme` in `main.cpp`. Contract change: `AnalysisChoice` + `IEditorDocument::analysisChoice()` (default implementation, `src/common/EditorApi.h`), used in `AnalysisController::start`. Dev tool `tools/ui_preview` renders both themes to PNG (checked: all 10 tools fit in a 640x460 window, spin arrows visible in dark mode). Build through the junction `C:\Users\LOICS\Dev\aa-redesign` (path length, §9): `tools/build.ps1 -Test .` 0 warnings, 15/15 pass. Not done: the user's manual check in the real app, release build. |
 | 2026-11-10 | M2 + M1 | Merged | Editor then capture merged into the feature branch before detect (M3 still running; contracts are frozen, so the order does not matter). Sonnet reviews done; fixes applied by the agents (capture 5f21e68: hotkey callback after uninstall, GDI null checks, child-window cap/clipping; editor 6caed9a: base image DPR forced to 1, opaque solid boxes, redaction rect snapped outward without antialiasing, fail-closed pixelate, text committed before image ops, filename sanitizing). Orchestrator fix: `src/app/Autostart.cpp` Run-key path used invalid escapes (now a raw string). Full `ctest`: 5/5 pass, 0 warnings. Not tested yet: UI driven by hand (overlay, drawing, handles, crop Enter/Esc, drop). Review notes left for the manual check: Win/Alt hotkey release side effects, injected PrtSc events are swallowed, overlay Esc focus if SetForegroundWindow fails, mixed-DPI loupe offsets, own windows visible in the frozen grab. |
 | 2026-11-10 | Test harness | Done | vcpkg static qtbase has no `offscreen` platform plugin: QTEST_MAIN tests hung. `aa_add_test` now imports `Qt6::QMinimalIntegrationPlugin` and sets `QT_QPA_PLATFORM=minimal`; guard test `test_gui_platform`. Agent A open points for the manual check: Esc focus on the overlay, mixed-DPI mapping, loupe at monitor edges; TrayApp should delay the grab after a tray-menu click (menu fade may be captured). |
 | 2026-11-10 | M0 | **Done** | Dependencies built (static Qt 6.11.3, OpenCV 4.14.0, Clipper2 2.0.1). App builds; `test_common` passes (7 tests). `AutoAnonymizer.exe` (RelWithDebInfo, no OCR models yet) = 31.7 MB, depends on system DLLs only (`icuuc.dll` is the Windows ICU forwarder in System32), idle RAM 23 MB, runs from an empty folder, single instance works (second launch exits with code 0). Fixes during M0: `tools/build.ps1` (VS dev shell overrides `VCPKG_ROOT`; PS 5.1 native stderr), tests use `QT_QPA_PLATFORM=offscreen` (QTEST_GUILESS_MAIN rejects `-platform`), settings file moved to `%APPDATA%` with INI section `[app]` instead of `general`. Not verified by Claude: clicking the tray menu entries (stub capture/editor). |
@@ -510,8 +558,9 @@ worktrees/branches are merged and can be removed. Check a running agent: `git lo
 
 Always kept current (rule in `CLAUDE.md` → "Documentation duty"). Do them in this order.
 Last updated: 2026-11-11, steps 1–7 done (verification passed, V1-fixes merged as 3a94eee,
-15/15 tests, PARITY OK) and `main` fast-forwarded to it and pushed. Nothing running. Only
-step 8 (a question for the user) is open.
+15/15 tests, PARITY OK) and `main` fast-forwarded to it and pushed. Step 9 (UI redesign) is
+coded and tested on its branch, waiting for the user's manual check. Step 8 (a question for the
+user) is open. Nothing running.
 Orchestrator worktree of this phase: `.claude/worktrees/verification-aade3e` (branch
 `claude/verification-aade3e`); every agent worktree is merged and can be removed.
 
@@ -560,3 +609,18 @@ Orchestrator worktree of this phase: `.claude/worktrees/verification-aade3e` (br
 8. **Open for the user (not started):** idle working set is 134 MB after the model warm-up
    (private 65 MB; plan estimate 30–50 MB idle was without models). Possible option: lazy
    loading of ORT + models on the first analysis (first analysis then slower). Ask the user.
+9. **UI redesign (§3.18) — code done on branch `claude/frontend-redesign-professional-54fba6`,
+   waiting for the user's check.** Nothing runs in the background.
+   - Build from the short junction (path length, §9): in PowerShell
+     `Set-Location C:\Users\LOICS\Dev\aa-redesign; powershell -ExecutionPolicy Bypass -File tools/build.ps1 -Test .`
+     (15 tests must pass). If the junction is gone, recreate it:
+     `New-Item -ItemType Junction -Path C:\Users\LOICS\Dev\aa-redesign -Target "<repo>\.claude\worktrees\frontend-redesign-professional-54fba6"`.
+   - Previews without the tray: `build\default\bin\ui_preview.exe samples\contact_card.png build\ui-preview`.
+   - Manual check (user): quit the running tray app (tray > Exit; it is single-instance), start
+     `C:\Users\LOICS\Dev\aa-redesign\build\default\bin\AutoAnonymizer.exe`, then check: every rail
+     tool and its properties bar, the one-letter shortcuts (V R F E L A P T O C; not while typing
+     text), color drop-downs, Save ▾, Analyze ▾ (models listed after Ollama answers; a model choice
+     runs the analysis), zoom drop-down, a small window (labels disappear, all tools stay),
+     Windows light/dark switch while the app runs, Settings (model drop-down, font list, Refresh).
+   - Then: merge into `main` (fast-forward if `main` has not moved), `scripts/build-release.ps1`,
+     update this list, and remove the junction with `cmd /c rmdir C:\Users\LOICS\Dev\aa-redesign`.
