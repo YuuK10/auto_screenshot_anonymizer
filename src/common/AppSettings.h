@@ -39,6 +39,9 @@ struct AppSettings {
 
     // --- Capture
     bool showMagnifier = true;
+    // Arrow keys move the mouse cursor by one pixel (capture overlay: one screen pixel; editor
+    // drawing tools: one image pixel) for precise placement. Shift+arrow moves 10 pixels.
+    bool arrowKeysMoveCursor = true;
 
     // --- Output
     QString saveFolder;  // default: <Pictures>/AutoAnonymizer (set by defaults())
@@ -53,6 +56,9 @@ struct AppSettings {
     QString fontFamily = QStringLiteral("Segoe UI");
     int fontSize = 14;
     RedactionStyle redactionStyle = RedactionStyle::Pixelate;
+    // Magnifier loupe near the cursor while a drawing tool (shapes, pen, redaction, crop) is
+    // active in the editor.
+    bool editorMagnifier = true;
 
     // --- Detection (defaults = python/auto_anonymizer/config.py)
     DetectionMode detectionMode = DetectionMode::Ollama;

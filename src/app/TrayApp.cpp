@@ -117,7 +117,7 @@ void TrayApp::applyHotkeys() {
 }
 
 void TrayApp::capture(CaptureMode mode) {
-    startCapture(mode, CaptureOptions{settings_.showMagnifier},
+    startCapture(mode, CaptureOptions{settings_.showMagnifier, settings_.arrowKeysMoveCursor},
                  [this](const QImage& img) { onCaptured(img); });
 }
 

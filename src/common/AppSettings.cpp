@@ -77,6 +77,7 @@ AppSettings AppSettings::load() {
     s.hotkeyAllMonitors = str("hotkeys/allMonitors", s.hotkeyAllMonitors);
 
     s.showMagnifier = b("capture/showMagnifier", s.showMagnifier);
+    s.arrowKeysMoveCursor = b("capture/arrowKeysMoveCursor", s.arrowKeysMoveCursor);
 
     s.saveFolder = str("output/saveFolder", s.saveFolder);
     s.filenamePattern = str("output/filenamePattern", s.filenamePattern);
@@ -90,6 +91,7 @@ AppSettings AppSettings::load() {
     s.fontSize = std::max(4, i("editor/fontSize", s.fontSize));
     s.redactionStyle = styleFromString(str("editor/redactionStyle", styleToString(s.redactionStyle)),
                                        s.redactionStyle);
+    s.editorMagnifier = b("editor/showMagnifier", s.editorMagnifier);
 
     s.detectionMode = modeFromString(str("detection/mode", modeToString(s.detectionMode)), s.detectionMode);
     s.ollamaHost = str("detection/ollamaHost", s.ollamaHost);
@@ -131,6 +133,7 @@ void AppSettings::save() const {
     q.setValue(QStringLiteral("hotkeys/allMonitors"), hotkeyAllMonitors);
 
     q.setValue(QStringLiteral("capture/showMagnifier"), showMagnifier);
+    q.setValue(QStringLiteral("capture/arrowKeysMoveCursor"), arrowKeysMoveCursor);
 
     q.setValue(QStringLiteral("output/saveFolder"), saveFolder);
     q.setValue(QStringLiteral("output/filenamePattern"), filenamePattern);
@@ -143,6 +146,7 @@ void AppSettings::save() const {
     q.setValue(QStringLiteral("editor/fontFamily"), fontFamily);
     q.setValue(QStringLiteral("editor/fontSize"), fontSize);
     q.setValue(QStringLiteral("editor/redactionStyle"), styleToString(redactionStyle));
+    q.setValue(QStringLiteral("editor/showMagnifier"), editorMagnifier);
 
     q.setValue(QStringLiteral("detection/mode"), modeToString(detectionMode));
     q.setValue(QStringLiteral("detection/ollamaHost"), ollamaHost);

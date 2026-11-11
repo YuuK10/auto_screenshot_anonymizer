@@ -99,6 +99,8 @@ private:
     QCheckBox* closeAfterOutput_ = nullptr;
     QCheckBox* autoAnalyze_ = nullptr;
     QCheckBox* showMagnifier_ = nullptr;
+    QCheckBox* arrowKeysMoveCursor_ = nullptr;
+    QCheckBox* editorMagnifier_ = nullptr;
     // Hotkeys
     HotkeyEdit* hotkeyRegion_ = nullptr;
     HotkeyEdit* hotkeyFullScreen_ = nullptr;

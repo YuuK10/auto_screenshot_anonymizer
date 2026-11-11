@@ -17,7 +17,8 @@ enum class CaptureMode {
 };
 
 struct CaptureOptions {
-    bool showMagnifier = true;  // AppSettings::showMagnifier
+    bool showMagnifier = true;        // AppSettings::showMagnifier
+    bool arrowKeysMoveCursor = true;  // AppSettings::arrowKeysMoveCursor
 };
 
 // Starts a capture. Returns immediately; `onCaptured` is called later on the GUI thread with

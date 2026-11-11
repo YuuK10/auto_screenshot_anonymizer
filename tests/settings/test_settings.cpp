@@ -26,6 +26,8 @@ AppSettings nonDefaultSettings() {
     s.hotkeyFullScreen = QStringLiteral("Ctrl+Shift+F9");
     s.hotkeyAllMonitors = QString();  // disabled
     s.showMagnifier = false;
+    s.editorMagnifier = false;
+    s.arrowKeysMoveCursor = false;
     s.saveFolder = QStringLiteral("C:\\Temp\\shots");
     s.filenamePattern = QStringLiteral("shot_{yyyy}{MM}{dd}");
     s.defaultFormat = QStringLiteral("jpg");
@@ -61,6 +63,8 @@ void compareAll(const AppSettings& a, const AppSettings& b) {
     QCOMPARE(a.hotkeyFullScreen, b.hotkeyFullScreen);
     QCOMPARE(a.hotkeyAllMonitors, b.hotkeyAllMonitors);
     QCOMPARE(a.showMagnifier, b.showMagnifier);
+    QCOMPARE(a.editorMagnifier, b.editorMagnifier);
+    QCOMPARE(a.arrowKeysMoveCursor, b.arrowKeysMoveCursor);
     QCOMPARE(a.saveFolder, b.saveFolder);
     QCOMPARE(a.filenamePattern, b.filenamePattern);
     QCOMPARE(a.defaultFormat, b.defaultFormat);
@@ -116,6 +120,21 @@ private slots:
         in.tightBoxes = false;
         SettingsDialog off(in, nullptr, false);
         QVERIFY(!off.findChild<QCheckBox*>(QStringLiteral("tightBoxes"))->isChecked());
+    }
+
+    void precisionCheckboxes() {
+        QVERIFY(AppSettings::defaults().editorMagnifier);
+        QVERIFY(AppSettings::defaults().arrowKeysMoveCursor);
+        AppSettings in = AppSettings::defaults();
+        SettingsDialog dialog(in, nullptr, false);
+        auto* magnifier = dialog.findChild<QCheckBox*>(QStringLiteral("editorMagnifier"));
+        auto* arrows = dialog.findChild<QCheckBox*>(QStringLiteral("arrowKeysMoveCursor"));
+        QVERIFY(magnifier && arrows);
+        QVERIFY(magnifier->isChecked() && arrows->isChecked());
+        magnifier->setChecked(false);
+        arrows->setChecked(false);
+        QVERIFY(!dialog.values().editorMagnifier);
+        QVERIFY(!dialog.values().arrowKeysMoveCursor);
     }
 
     void roundTripKeepsDefaults() {

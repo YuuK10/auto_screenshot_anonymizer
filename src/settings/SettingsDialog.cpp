@@ -135,8 +135,16 @@ QWidget* SettingsDialog::buildGeneralTab() {
     autoAnalyze_->setChecked(base_.autoAnalyzeAfterCapture);
     showMagnifier_ = new QCheckBox(QStringLiteral("Show the magnifier during region capture"));
     showMagnifier_->setChecked(base_.showMagnifier);
+    editorMagnifier_ = new QCheckBox(QStringLiteral("Show the magnifier while drawing in the editor"));
+    editorMagnifier_->setObjectName(QStringLiteral("editorMagnifier"));
+    editorMagnifier_->setChecked(base_.editorMagnifier);
+    arrowKeysMoveCursor_ = new QCheckBox(QStringLiteral("Arrow keys move the cursor by one pixel (capture and drawing)"));
+    arrowKeysMoveCursor_->setObjectName(QStringLiteral("arrowKeysMoveCursor"));
+    arrowKeysMoveCursor_->setToolTip(QStringLiteral("Shift+arrow moves 10 pixels."));
+    arrowKeysMoveCursor_->setChecked(base_.arrowKeysMoveCursor);
     for (QWidget* w : {static_cast<QWidget*>(startWithWindows_), static_cast<QWidget*>(closeAfterOutput_),
-                       static_cast<QWidget*>(autoAnalyze_), static_cast<QWidget*>(showMagnifier_)})
+                       static_cast<QWidget*>(autoAnalyze_), static_cast<QWidget*>(showMagnifier_),
+                       static_cast<QWidget*>(editorMagnifier_), static_cast<QWidget*>(arrowKeysMoveCursor_)})
         layout->addWidget(w);
     layout->addStretch();
     return page;
@@ -616,6 +624,8 @@ AppSettings SettingsDialog::values() const {
     s.closeEditorAfterCopyOrSave = closeAfterOutput_->isChecked();
     s.autoAnalyzeAfterCapture = autoAnalyze_->isChecked();
     s.showMagnifier = showMagnifier_->isChecked();
+    s.editorMagnifier = editorMagnifier_->isChecked();
+    s.arrowKeysMoveCursor = arrowKeysMoveCursor_->isChecked();
 
     s.hotkeyRegion = hotkeyRegion_->sequence();
     s.hotkeyFullScreen = hotkeyFullScreen_->sequence();
