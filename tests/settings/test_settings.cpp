@@ -3,6 +3,7 @@
 #include "SettingsDialog.h"
 
 #include <QApplication>
+#include <QCheckBox>
 #include <QLabel>
 #include <QLineEdit>
 #include <QSpinBox>
@@ -43,6 +44,7 @@ AppSettings nonDefaultSettings() {
     s.maxSide = 2048;
     s.enabledCategories = {sensitiveCategories().at(0), sensitiveCategories().at(2)};
     s.padding = 9;
+    s.tightBoxes = false;
     s.pixelSize = 17;
     s.boxColor = QColor(200, 100, 0);
     s.customRules = {CustomRule{QStringLiteral("TICKET-(\\d+)"), sensitiveCategories().at(1), 1},
@@ -77,6 +79,7 @@ void compareAll(const AppSettings& a, const AppSettings& b) {
     QCOMPARE(a.maxSide, b.maxSide);
     QCOMPARE(a.enabledCategories, b.enabledCategories);
     QCOMPARE(a.padding, b.padding);
+    QCOMPARE(a.tightBoxes, b.tightBoxes);
     QCOMPARE(a.pixelSize, b.pixelSize);
     QCOMPARE(a.boxColor, b.boxColor);
     QCOMPARE(a.customRules.size(), b.customRules.size());
@@ -99,6 +102,20 @@ private slots:
         QVERIFY(dialog.validationError().isEmpty());
         dialog.accept();
         QCOMPARE(dialog.result(), int(QDialog::Accepted));
+    }
+
+    void tightBoxesCheckbox() {
+        QVERIFY(AppSettings::defaults().tightBoxes);
+        AppSettings in = AppSettings::defaults();
+        SettingsDialog dialog(in, nullptr, false);
+        auto* box = dialog.findChild<QCheckBox*>(QStringLiteral("tightBoxes"));
+        QVERIFY(box);
+        QVERIFY(box->isChecked());
+        box->setChecked(false);
+        QVERIFY(!dialog.values().tightBoxes);
+        in.tightBoxes = false;
+        SettingsDialog off(in, nullptr, false);
+        QVERIFY(!off.findChild<QCheckBox*>(QStringLiteral("tightBoxes"))->isChecked());
     }
 
     void roundTripKeepsDefaults() {

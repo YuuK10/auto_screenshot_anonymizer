@@ -1,4 +1,4 @@
-﻿#include "SettingsDialog.h"
+#include "SettingsDialog.h"
 
 #include "ColorButton.h"
 #include "DetectApi.h"
@@ -338,6 +338,11 @@ QWidget* SettingsDialog::buildDetectionTab() {
     padding_->setSuffix(QStringLiteral(" px"));
     padding_->setValue(base_.padding);
     red->addRow(QStringLiteral("Padding:"), padding_);
+    tightBoxes_ = new QCheckBox(QStringLiteral("Fit boxes tightly to the text"));
+    tightBoxes_->setObjectName(QStringLiteral("tightBoxes"));
+    tightBoxes_->setToolTip(QStringLiteral("Snaps detected boxes to the text pixels; the padding stops before other text."));
+    tightBoxes_->setChecked(base_.tightBoxes);
+    red->addRow(QString(), tightBoxes_);
     pixelSize_ = new QSpinBox;
     pixelSize_->setRange(2, 200);
     pixelSize_->setSuffix(QStringLiteral(" px"));
@@ -638,6 +643,7 @@ AppSettings SettingsDialog::values() const {
     for (int i = 0; i < categories_->count(); ++i)
         if (categories_->item(i)->checkState() == Qt::Checked) s.enabledCategories << categories_->item(i)->text();
     s.padding = padding_->value();
+    s.tightBoxes = tightBoxes_->isChecked();
     s.pixelSize = pixelSize_->value();
     s.boxColor = boxColor_->color();
     s.customRules = rules();
