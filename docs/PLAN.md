@@ -257,6 +257,22 @@ Plan approved by the user (package `T1-tight-boxes`, brief `docs/briefs/T1-tight
   `--no-tight` keeps the Python-parity pipeline for `python/compare_detection.py` and the golden
   tests.
 
+### 3.20 Precise placement (requested by the user on 2026-11-11)
+
+Request: arrow keys move the cursor by one pixel during region capture and while drawing in the
+editor (redaction, rectangle...), and the magnifier also appears while drawing in the editor. Both
+can be switched off in the settings. Defaults chosen by the orchestrator (not asked):
+
+- Settings (General tab): `arrowKeysMoveCursor` (INI `capture/arrowKeysMoveCursor`, default on)
+  for both capture and editor; `editorMagnifier` (INI `editor/showMagnifier`, default on). The
+  capture magnifier keeps its own `showMagnifier` setting.
+- Step: 1 pixel, Shift+arrow 10 pixels. Capture: one physical screen pixel (`SetCursorPos`).
+  Editor: one **image** pixel at any zoom; the scene point is the truth when zoom < 100 %.
+- Editor "drawing tools" = Frame, Rectangle, Ellipse, Line, Arrow, Pen, Redaction, Crop and
+  handle drags. Select/Text keep the arrow keys' current behaviour and show no loupe.
+- Editor loupe: drawn in viewport coordinates from the scene (never exported), image-pixel
+  coordinates and `w × h` while creating/cropping.
+
 ---
 
 ## 4. Environment facts (checked 2026-11-10)
@@ -543,6 +559,8 @@ One line per package while it runs. A new session uses this table to resume afte
 | M4-integration (agent D) | `docs/briefs/M4-integration.md` | `worktree-agent-a84c0b3a60ff825f1` | `.claude/worktrees/agent-a84c0b3a60ff825f1` | **merged** (747f359, 739b3e2, 28b84e1, review fixes 3dc4f3c; merge 2085ecd; test_analysis 15 cases pass) |
 | M5-settings (agent E) | `docs/briefs/M5-settings.md` | `worktree-agent-ab78471a3d6a411d9` | `.claude/worktrees/agent-ab78471a3d6a411d9` | **merged** (d898715, 0a22377, review fixes 79d901c; merge 550c16f; test_settings 10 cases pass) |
 | V1-fixes (verification) | `docs/briefs/V1-fixes.md` | `worktree-agent-a308cedd8136bfe04` | `.claude/worktrees/agent-a308cedd8136bfe04` | **merged** (7a920fa, a3230b1, review fix d800fb3; merge 3a94eee; test_settings new cases pass) |
+| P1-capture-arrows | `docs/briefs/P1-capture-arrows.md` | (filled at launch) | (filled at launch) | running |
+| P2-editor-precision | `docs/briefs/P2-editor-precision.md` | (filled at launch) | (filled at launch) | running |
 | T1-tight-boxes | `docs/briefs/T1-tight-boxes.md` + `docs/briefs/T1-tight-boxes-fixes.md` | `worktree-agent-a03a54f50cf7b5696` | `.claude/worktrees/agent-a03a54f50cf7b5696` | **merged** (rounds: 42342e6, round 2 2d9eeec merged as 9c66b13; 16/16 pass, 0 warnings, PARITY OK; user checked it in the app: "looks good"; merged into `main`) |
 
 Feature branch (orchestrator) for M4–M5: `claude/m4-m5-6bad21`, worktree
@@ -574,11 +592,30 @@ worktrees/branches are merged and can be removed. Check a running agent: `git lo
 | 2026-11-11 | V1-fixes | **Merged** | Agent (Opus, medium, worktree `agent-a308cedd8136bfe04`): Settings dialog event filter eats Return/Enter in the rule test field and the rules table (the table opens the current cell editor, only when the table itself has focus; an open cell editor still commits; other fields keep Enter = OK); `python/compare_detection.py` runs the CLI with `APPDATA` = an empty temporary folder. New `test_settings` cases `enterInRuleTestFieldKeepsDialogOpen`, `enterInRulesTableKeepsDialogOpen`, `enterInRuleSpinBoxOpensNoEditor`, `enterInOtherFieldStillAccepts`. Sonnet review: 0 blocking; 1 risk fixed (d800fb3: Enter ignored by the group spin box bubbled to the table and opened another cell's editor). After merge 3a94eee: `tools/build.ps1 -Test .` 0 warnings, 15/15 pass; `py -3.13 python/compare_detection.py` = PARITY OK **with the user's customised settings file in place**. Not re-checked by hand: Enter in the dialog (covered by the tests). |
 | 2026-11-11 | UI redesign | **Merged into `main`** | New session, worktree `.claude/worktrees/frontend-redesign-professional-54fba6`, branch `claude/frontend-redesign-professional-54fba6` (from `main` `498b0f6`). Done by the orchestrator alone (no agent): decisions in §3.18. New module `src/ui/` (`aa_ui`: `Theme`, `AppStyle`, `Icons`, `ColorButton`), editor window rebuilt (tool rail, actions bar, contextual properties bar, Analyze ▾ model menu, zoom drop-down), settings dialog restyled (model drop-down, font previews, color drop-downs, tab icons), tray menu icons, `aa::ui::installTheme` in `main.cpp`. Contract change: `AnalysisChoice` + `IEditorDocument::analysisChoice()` (default implementation, `src/common/EditorApi.h`), used in `AnalysisController::start`. Dev tool `tools/ui_preview` renders both themes to PNG (checked: all 10 tools fit in a 640x460 window, spin arrows visible in dark mode). Build through the junction `C:\Users\LOICS\Dev\aa-redesign` (path length, §9): `tools/build.ps1 -Test .` 0 warnings, 15/15 pass. The user tested the build in the real app and asked to push it to `main`: `main` fast-forwarded to the branch tip and pushed (`git push origin HEAD:main`); root checkout fast-forwarded too. Release from the root checkout: `scripts/build-release.ps1` -> `dist/AutoAnonymizer.exe` **70.3 MB** (73 664 512 B), system DLLs only. |
 | 2026-11-11 | Tight boxes | **Merged into `main`** | New session, worktree `agitated-khayyam-5fbd4d`, branch `claude/redaction-box-placement-a04280` from `main` `d97ee80`. User asked for more precise redaction boxes (AI boxes too big on tight text); plan approved (§3.19). Orchestrator contract changes in `src/common/` (`Word::charCenters`, `AppSettings::tightBoxes` + INI key `detection/tightBoxes`, `DetectOptions::tightBoxes`, `finalizeBoxes(boxes, padding, image)` declared). Contract commit `5780807`. First run + review round 1 merged as `42342e6` (16/16 pass, 0 warnings, PARITY OK; mean tight box height 17 px vs 22-24 px; first-run tests had drawn no real glyphs under `QT_QPA_PLATFORM=minimal`, now `minimal:enable_fonts`). Second Sonnet review: trusted inward snapping still unsafe; round 2 sent (brief `docs/briefs/T1-tight-boxes-fixes.md`). Round 2 merged as `9c66b13`: one horizontal rule for every estimate (an edge moves outward over ink within half a character, min 5 px, capped at 2 windows / 1.5 characters; otherwise it trims inward through blank columns only; never crosses ink inward), trust machinery and sliver rule removed, overlapping lines do not steal dots/accents; new tests `narrowEndGlyphs`, `wholeLineCutBox`, font check. Orchestrator read `snapSpan` (`src/detect/Refine.cpp`): rule as specified. Full build 0 warnings, 16/16 pass, PARITY OK. Tight mean box height 17-17.5 px (was 22-24 px), widths about equal. Known: lines whose blank gap is at most a quarter of the line height share their ink band (covers more, never less). The user checked the boxes in the real app ("looks good") and asked to merge: `main` fast-forwarded to this branch and pushed; root checkout fast-forwarded. Coding agent T1 started (Opus, medium, worktree isolation): branch `worktree-agent-a03a54f50cf7b5696`. |
+| 2026-11-11 | Precise placement | Started | New session, worktree `screenshot-precision-agents-0f9c7f`. User request + defaults in §3.20. Orchestrator commit `2d1c535` (contract: `AppSettings::arrowKeysMoveCursor`, `AppSettings::editorMagnifier`, `CaptureOptions::arrowKeysMoveCursor`; tray wiring; Settings General checkboxes; `test_settings` case `precisionCheckboxes`). Briefs `docs/briefs/P1-capture-arrows.md`, `docs/briefs/P2-editor-precision.md`; agents P1 + P2 launched. |
 | 2026-11-10 | M2 + M1 | Merged | Editor then capture merged into the feature branch before detect (M3 still running; contracts are frozen, so the order does not matter). Sonnet reviews done; fixes applied by the agents (capture 5f21e68: hotkey callback after uninstall, GDI null checks, child-window cap/clipping; editor 6caed9a: base image DPR forced to 1, opaque solid boxes, redaction rect snapped outward without antialiasing, fail-closed pixelate, text committed before image ops, filename sanitizing). Orchestrator fix: `src/app/Autostart.cpp` Run-key path used invalid escapes (now a raw string). Full `ctest`: 5/5 pass, 0 warnings. Not tested yet: UI driven by hand (overlay, drawing, handles, crop Enter/Esc, drop). Review notes left for the manual check: Win/Alt hotkey release side effects, injected PrtSc events are swallowed, overlay Esc focus if SetForegroundWindow fails, mixed-DPI loupe offsets, own windows visible in the frozen grab. |
 | 2026-11-10 | Test harness | Done | vcpkg static qtbase has no `offscreen` platform plugin: QTEST_MAIN tests hung. `aa_add_test` now imports `Qt6::QMinimalIntegrationPlugin` and sets `QT_QPA_PLATFORM=minimal`; guard test `test_gui_platform`. Agent A open points for the manual check: Esc focus on the overlay, mixed-DPI mapping, loupe at monitor edges; TrayApp should delay the grab after a tray-menu click (menu fade may be captured). |
 | 2026-11-10 | M0 | **Done** | Dependencies built (static Qt 6.11.3, OpenCV 4.14.0, Clipper2 2.0.1). App builds; `test_common` passes (7 tests). `AutoAnonymizer.exe` (RelWithDebInfo, no OCR models yet) = 31.7 MB, depends on system DLLs only (`icuuc.dll` is the Windows ICU forwarder in System32), idle RAM 23 MB, runs from an empty folder, single instance works (second launch exits with code 0). Fixes during M0: `tools/build.ps1` (VS dev shell overrides `VCPKG_ROOT`; PS 5.1 native stderr), tests use `QT_QPA_PLATFORM=offscreen` (QTEST_GUILESS_MAIN rejects `-platform`), settings file moved to `%APPDATA%` with INI section `[app]` instead of `general`. Not verified by Claude: clicking the tray menu entries (stub capture/editor). |
 
 ### Next steps
+
+**Precise placement (§3.20): in progress, started 2026-11-11.** Orchestrator worktree
+`.claude/worktrees/screenshot-precision-agents-0f9c7f`, branch
+`claude/screenshot-precision-agents-0f9c7f` (from `main` `8d5376d`). Build it through the
+junction `C:\Users\LOICS\Dev\aa-precision` (path length, §9; remove with
+`cmd /c rmdir C:\Users\LOICS\Dev\aa-precision`). Contract + settings commit `2d1c535`
+(settings keys, `CaptureOptions::arrowKeysMoveCursor`, tray wiring, two checkboxes, test
+`precisionCheckboxes`). Two coding agents (Opus, medium, worktree): P1 capture, P2 editor (table
+"Running work packages"). Steps:
+
+1. When both report: `git log --oneline 2d1c535..<branch>`; Sonnet review
+   (`caveman:cavecrew-reviewer`) of each branch; send fixes back if needed.
+2. Merge P2 (editor) then P1 (capture) into this branch; after each,
+   `powershell -ExecutionPolicy Bypass -File tools/build.ps1 -Test .` from the junction
+   (0 warnings, 17 tests = 16 + `test_nudge`).
+3. User checks by hand in `build/default/bin/AutoAnonymizer.exe` (arrows + loupe in capture and
+   editor, both settings off). Then update §10, commit, push, offer to fast-forward `main`.
+4. If interrupted: resume procedure in `CLAUDE.md` with the branches in the table.
 
 **T1-tight-boxes (§3.19): done, merged into `main` on 2026-11-11** (user checked it in the app). Nothing running. Left: release build from the root checkout (`powershell -ExecutionPolicy Bypass -File scripts/build-release.ps1`, quit the tray app first); the agent worktree `.claude/worktrees/agent-a03a54f50cf7b5696` can be removed. History of the package: Orchestrator worktree
 `.claude/worktrees/agitated-khayyam-5fbd4d`, branch `claude/redaction-box-placement-a04280` (from
