@@ -4,8 +4,10 @@
 #include "EditorItems.h"
 #include "EditorOutput.h"
 #include "EditorScene.h"
+#include "EditorView.h"
 #include "EditorWindow.h"
 
+#include <QApplication>
 #include <QFile>
 #include <QFileInfo>
 #include <QGraphicsItem>
@@ -55,6 +57,33 @@ std::unique_ptr<EditorWindow> makeWindow(const QImage& img = testImage()) {
     return std::make_unique<EditorWindow>(img, EditorOptions{}, AppSettings::defaults());
 }
 
+std::unique_ptr<EditorWindow> makeWindow(const AppSettings& settings) {
+    return std::make_unique<EditorWindow>(testImage(), EditorOptions{}, settings);
+}
+
+// Sends a mouse event to the view's viewport at the viewport point of `scenePos`.
+void sendMouse(EditorView* view, QEvent::Type type, const QPointF& scenePos, Qt::MouseButton button,
+               Qt::MouseButtons buttons) {
+    const QPointF vp = view->mapFromScene(scenePos);
+    QMouseEvent e(type, vp, view->viewport()->mapToGlobal(vp), button, buttons, Qt::NoModifier);
+    QApplication::sendEvent(view->viewport(), &e);
+}
+
+void pressAt(EditorView* view, const QPointF& scenePos) {
+    sendMouse(view, QEvent::MouseButtonPress, scenePos, Qt::LeftButton, Qt::LeftButton);
+}
+void dragTo(EditorView* view, const QPointF& scenePos) {
+    sendMouse(view, QEvent::MouseMove, scenePos, Qt::NoButton, Qt::LeftButton);
+}
+void hoverTo(EditorView* view, const QPointF& scenePos) {
+    sendMouse(view, QEvent::MouseMove, scenePos, Qt::NoButton, Qt::NoButton);
+}
+void releaseAt(EditorView* view, const QPointF& scenePos) {
+    sendMouse(view, QEvent::MouseButtonRelease, scenePos, Qt::LeftButton, Qt::NoButton);
+}
+
+QPointF rounded(const QPointF& p) { return QPointF(std::round(p.x()), std::round(p.y())); }
+
 QRectF sceneRectOf(QGraphicsItem* item) {
     const ItemState s = asAnnot(item)->state();
     return s.rect.translated(s.pos);
@@ -85,6 +114,9 @@ private slots:
     void fractionalRedactionCoversOuterPixels();
     void editedTextIsCommittedBeforeCrop();
     void sanitizeFileNames();
+    void arrowKeysNudgeCreatedShape();
+    void arrowKeysClampAndSetting();
+    void nudgedPointBeatsScreenRounding();
 };
 
 namespace {
@@ -97,7 +129,133 @@ bool allPixels(const QImage& img, const QRect& rect, QRgb color) {
     return true;
 }
 
+// Rectangle being created (the last annotation item) in scene coordinates.
+QRectF creatingRect(EditorWindow* w) { return sceneRectOf(w->annotationItems().last()); }
+
+void key(EditorView* view, Qt::Key k, Qt::KeyboardModifiers mods = Qt::NoModifier) {
+    QTest::keyClick(view, k, mods);
+}
+
 }  // namespace
+
+void TestEditor::arrowKeysNudgeCreatedShape() {
+    for (const qreal zoom : {1.0, 2.0}) {
+        auto w = makeWindow();
+        EditorView* v = w->view();
+        v->actualSize();
+        if (zoom != 1.0) v->zoomBy(zoom);
+        QCOMPARE(v->zoom(), zoom);
+
+        // Rectangle: the free corner follows the nudged cursor.
+        w->setTool(Tool::Rectangle);
+        pressAt(v, QPointF(20, 20));
+        dragTo(v, QPointF(50.3, 40.6));
+        const QPointF base = rounded(v->cursorScenePos());
+        key(v, Qt::Key_Right);
+        QCOMPARE(creatingRect(w.get()).bottomRight(), base + QPointF(1, 0));
+        key(v, Qt::Key_Down);
+        QCOMPARE(creatingRect(w.get()).bottomRight(), base + QPointF(1, 1));
+        key(v, Qt::Key_Left, Qt::ShiftModifier);
+        QCOMPARE(creatingRect(w.get()).bottomRight(), base + QPointF(-9, 1));
+        key(v, Qt::Key_Up, Qt::ShiftModifier);
+        QCOMPARE(creatingRect(w.get()).bottomRight(), base + QPointF(-9, -9));
+        // The release at the nudged position keeps the nudged point.
+        const QRectF before = creatingRect(w.get());
+        releaseAt(v, v->cursorScenePos());
+        QCOMPARE(w->annotationItems().size(), 1);
+        QCOMPARE(sceneRectOf(w->annotationItems().last()), before.normalized());
+
+        // Line: the end point follows.
+        w->setTool(Tool::Line);
+        pressAt(v, QPointF(30, 30));
+        dragTo(v, QPointF(60, 70));
+        const QPointF lineBase = rounded(v->cursorScenePos());
+        key(v, Qt::Key_Down);
+        ItemState st = asAnnot(w->annotationItems().last())->state();
+        QCOMPARE(st.line.p2() + st.pos, lineBase + QPointF(0, 1));
+        key(v, Qt::Key_Right, Qt::ShiftModifier);
+        st = asAnnot(w->annotationItems().last())->state();
+        QCOMPARE(st.line.p2() + st.pos, lineBase + QPointF(10, 1));
+        releaseAt(v, v->cursorScenePos());
+
+        // Crop: the crop rect follows.
+        w->setTool(Tool::Crop);
+        pressAt(v, QPointF(10, 10));
+        dragTo(v, QPointF(80, 60));
+        const QPointF cropBase = rounded(v->cursorScenePos());
+        key(v, Qt::Key_Right);
+        QCOMPARE(w->editorScene()->cropRect().bottomRight(), cropBase + QPointF(1, 0));
+        key(v, Qt::Key_Down, Qt::ShiftModifier);
+        QCOMPARE(w->editorScene()->cropRect().bottomRight(), cropBase + QPointF(1, 10));
+        releaseAt(v, v->cursorScenePos());
+    }
+}
+
+void TestEditor::arrowKeysClampAndSetting() {
+    {
+        // Clamped to the image rect (200 x 120).
+        auto w = makeWindow();
+        EditorView* v = w->view();
+        v->actualSize();
+        w->setTool(Tool::Rectangle);
+        pressAt(v, QPointF(180, 100));
+        dragTo(v, QPointF(195, 115));
+        for (int i = 0; i < 3; ++i) key(v, Qt::Key_Right, Qt::ShiftModifier);
+        for (int i = 0; i < 3; ++i) key(v, Qt::Key_Down, Qt::ShiftModifier);
+        QCOMPARE(creatingRect(w.get()).bottomRight(), QPointF(200, 120));
+        key(v, Qt::Key_Left);
+        QCOMPARE(creatingRect(w.get()).bottomRight(), QPointF(199, 120));
+        releaseAt(v, v->cursorScenePos());
+    }
+    {
+        // Setting off: arrow keys do not move the cursor.
+        AppSettings s = AppSettings::defaults();
+        s.arrowKeysMoveCursor = false;
+        auto w = makeWindow(s);
+        EditorView* v = w->view();
+        v->actualSize();
+        w->setTool(Tool::Rectangle);
+        pressAt(v, QPointF(20, 20));
+        dragTo(v, QPointF(50, 40));
+        const QRectF before = creatingRect(w.get());
+        QVERIFY(!v->arrowKeysMoveCursor());
+        key(v, Qt::Key_Right);
+        key(v, Qt::Key_Down, Qt::ShiftModifier);
+        QCOMPARE(creatingRect(w.get()), before);
+        releaseAt(v, QPointF(50, 40));
+    }
+    {
+        // Select tool: arrow keys keep their normal behaviour.
+        auto w = makeWindow();
+        QVERIFY(!w->view()->arrowKeysMoveCursor());
+        w->setTool(Tool::Text);
+        QVERIFY(!w->view()->arrowKeysMoveCursor());
+        w->setTool(Tool::Pen);
+        QVERIFY(w->view()->arrowKeysMoveCursor());
+    }
+}
+
+void TestEditor::nudgedPointBeatsScreenRounding() {
+    // At 50 % one image pixel is half a screen pixel: a press where the nudge put the cursor
+    // uses the nudged scene point, a real move elsewhere ends the nudge.
+    auto w = makeWindow();
+    EditorView* v = w->view();
+    v->actualSize();
+    v->zoomBy(0.5);
+    w->setTool(Tool::Rectangle);
+    hoverTo(v, QPointF(40, 40));
+    key(v, Qt::Key_Right);
+    key(v, Qt::Key_Down);
+    const QPointF nudged = v->cursorScenePos();
+    QCOMPARE(nudged, rounded(nudged));
+    pressAt(v, nudged);
+    QCOMPARE(creatingRect(w.get()).topLeft(), nudged);
+    key(v, Qt::Key_Right);
+    QCOMPARE(creatingRect(w.get()).bottomRight(), nudged + QPointF(1, 0));
+    dragTo(v, QPointF(90, 90));
+    QCOMPARE(v->cursorScenePos(), v->mapToScene(v->mapFromScene(QPointF(90, 90))));
+    releaseAt(v, QPointF(90, 90));
+}
 
 void TestEditor::hiDpiImageExportsAtPixelSize() {
     QImage img = testImage();

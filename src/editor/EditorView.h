@@ -26,6 +26,13 @@ public:
     // Current zoom, 1.0 = 100 %.
     qreal zoom() const;
 
+    // Scene position of the pointer as the view uses it: the arrow-key nudge point while the
+    // nudge is active, else the last mouse position mapped to the scene.
+    QPointF cursorScenePos() const;
+    // True while the arrow keys can move the cursor (setting on, drawing tool or handle drag,
+    // no text editing, no Space-pan).
+    bool arrowKeysMoveCursor() const;
+
 protected:
     void mousePressEvent(QMouseEvent* event) override;
     void mouseMoveEvent(QMouseEvent* event) override;
@@ -33,6 +40,8 @@ protected:
     void wheelEvent(QWheelEvent* event) override;
     void keyPressEvent(QKeyEvent* event) override;
     void keyReleaseEvent(QKeyEvent* event) override;
+    bool viewportEvent(QEvent* event) override;
+    void scrollContentsBy(int dx, int dy) override;
 
 private:
     enum class Mode { None, Pan, Resize, Move, Create, Crop };
@@ -41,6 +50,18 @@ private:
     bool textEditing() const;
     void zoomChanged();
     void updateCursor();
+    // Frame, Rectangle, Ellipse, Line, Arrow, Pen, Redaction, Crop, or a running handle drag.
+    bool drawingActive() const;
+    // Scene point of a mouse event; the nudge point when the event comes where the nudge put
+    // the cursor (otherwise the nudge ends).
+    QPointF eventScenePos(const QMouseEvent* event);
+    // Applies a pointer position to the running resize / crop / create drag. Returns false when
+    // no such drag runs.
+    bool dragTo(const QPointF& scenePos);
+    // Moves the cursor by (dx, dy) image pixels from its position rounded to whole pixels.
+    void nudgeCursor(int dx, int dy);
+    // Called whenever the pointer, the tool, the mode or the view transform changes.
+    void pointerChanged();
 
     EditorWindow* window_;
     Tool tool_ = Tool::Select;
@@ -56,6 +77,12 @@ private:
     QVector<QPair<QGraphicsItem*, ItemState>> moveBefore_;
     // Create
     ShapeItem* creating_ = nullptr;
+    // Pointer tracking (viewport coordinates) and arrow-key nudge.
+    bool hasCursor_ = false;
+    QPoint lastViewPos_;
+    bool nudgeActive_ = false;
+    QPointF nudgeScene_;
+    QPoint nudgeViewPos_;
 };
 
 }  // namespace aa::editor

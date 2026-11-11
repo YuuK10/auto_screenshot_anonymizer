@@ -5,6 +5,7 @@
 #include "EditorScene.h"
 #include "EditorWindow.h"
 
+#include <QCursor>
 #include <QKeyEvent>
 #include <QMouseEvent>
 #include <QScrollBar>
@@ -39,6 +40,12 @@ bool isShapeTool(Tool t) {
            t == Tool::Arrow || t == Tool::Pen || t == Tool::Redaction;
 }
 
+// Arrow-key step in image pixels (Shift: 10).
+constexpr int kNudgeStep = 1;
+constexpr int kNudgeShiftStep = 10;
+// Margin kept between a nudged cursor and the viewport edge when the view scrolls to it.
+constexpr int kNudgeScrollMargin = 24;
+
 }  // namespace
 
 EditorView::EditorView(EditorScene* scene, EditorWindow* window)
@@ -65,6 +72,71 @@ void EditorView::setTool(Tool tool) {
     tool_ = tool;
     setDragMode(tool == Tool::Select ? QGraphicsView::RubberBandDrag : QGraphicsView::NoDrag);
     updateCursor();
+    pointerChanged();
+}
+
+bool EditorView::drawingActive() const {
+    return isShapeTool(tool_) || tool_ == Tool::Crop || mode_ == Mode::Resize;
+}
+
+bool EditorView::arrowKeysMoveCursor() const {
+    return window_->settings().arrowKeysMoveCursor && drawingActive() && !textEditing() &&
+           !spaceDown_ && mode_ != Mode::Pan;
+}
+
+QPointF EditorView::cursorScenePos() const {
+    return nudgeActive_ ? nudgeScene_ : mapToScene(lastViewPos_);
+}
+
+QPointF EditorView::eventScenePos(const QMouseEvent* event) {
+    // The OS cursor sits where the last nudge put it (within rounding of the logical/physical
+    // pixel conversion): the nudged scene point is the truth, it can be finer than a screen pixel.
+    if (nudgeActive_ && (event->position() - QPointF(nudgeViewPos_)).manhattanLength() <= 1.0) {
+        return nudgeScene_;
+    }
+    nudgeActive_ = false;
+    return mapToScene(event->position().toPoint());
+}
+
+void EditorView::pointerChanged() {}
+
+void EditorView::nudgeCursor(int dx, int dy) {
+    QPointF p = cursorScenePos();
+    p = QPointF(std::round(p.x()), std::round(p.y())) + QPointF(dx, dy);
+    const QSizeF img = editorScene()->baseImage().size();
+    p.setX(std::clamp(p.x(), 0.0, img.width()));
+    p.setY(std::clamp(p.y(), 0.0, img.height()));
+
+    // Scroll first: scrolling ends any previous nudge (see scrollContentsBy).
+    ensureVisible(QRectF(p, QSizeF(0, 0)), kNudgeScrollMargin, kNudgeScrollMargin);
+    nudgeScene_ = p;
+    nudgeViewPos_ = mapFromScene(p);
+    nudgeActive_ = true;
+    lastViewPos_ = nudgeViewPos_;
+    hasCursor_ = true;
+    dragTo(p);
+    // A following press or release then happens at the nudged point. Skipped while the view is
+    // not on screen (tests).
+    if (viewport()->isVisible()) {
+        QCursor::setPos(viewport()->screen(), viewport()->mapToGlobal(nudgeViewPos_));
+    }
+    pointerChanged();
+}
+
+void EditorView::scrollContentsBy(int dx, int dy) {
+    QGraphicsView::scrollContentsBy(dx, dy);
+    // The scene point under the OS cursor changed: the nudge point no longer applies.
+    nudgeActive_ = false;
+    pointerChanged();
+}
+
+bool EditorView::viewportEvent(QEvent* event) {
+    if (event->type() == QEvent::Leave) {
+        hasCursor_ = false;
+        nudgeActive_ = false;
+        pointerChanged();
+    }
+    return QGraphicsView::viewportEvent(event);
 }
 
 void EditorView::updateCursor() {
@@ -101,10 +173,18 @@ void EditorView::actualSize() {
 void EditorView::zoomChanged() {
     editorScene()->setHandleSize(kHandlePixels / zoom());
     window_->zoomChanged();
+    nudgeActive_ = false;
+    pointerChanged();
 }
 
 void EditorView::mousePressEvent(QMouseEvent* event) {
-    const QPointF p = mapToScene(event->position().toPoint());
+    const QPointF p = eventScenePos(event);
+    hasCursor_ = true;
+    if (!nudgeActive_) lastViewPos_ = event->position().toPoint();
+    struct Notify {
+        EditorView* v;
+        ~Notify() { v->pointerChanged(); }
+    } notify{this};
     if (event->button() == Qt::MiddleButton || (event->button() == Qt::LeftButton && spaceDown_)) {
         mode_ = Mode::Pan;
         panLast_ = event->position().toPoint();
@@ -211,17 +291,26 @@ void EditorView::mousePressEvent(QMouseEvent* event) {
 }
 
 void EditorView::mouseMoveEvent(QMouseEvent* event) {
-    const QPointF p = mapToScene(event->position().toPoint());
-    switch (mode_) {
-    case Mode::Pan: {
+    const QPointF p = eventScenePos(event);
+    hasCursor_ = true;
+    if (!nudgeActive_) lastViewPos_ = event->position().toPoint();
+    if (mode_ == Mode::Pan) {
         const QPoint pos = event->position().toPoint();
         const QPoint d = pos - panLast_;
         panLast_ = pos;
         horizontalScrollBar()->setValue(horizontalScrollBar()->value() - d.x());
         verticalScrollBar()->setValue(verticalScrollBar()->value() - d.y());
         event->accept();
-        return;
+    } else if (dragTo(p)) {
+        event->accept();
+    } else {
+        QGraphicsView::mouseMoveEvent(event);
     }
+    pointerChanged();
+}
+
+bool EditorView::dragTo(const QPointF& p) {
+    switch (mode_) {
     case Mode::Resize:
         if (!resizeItem_ || resizeItem_->scene() != scene()) {
             // The item left the scene mid-drag (e.g. Ctrl+Z): abandon the resize.
@@ -230,29 +319,32 @@ void EditorView::mouseMoveEvent(QMouseEvent* event) {
         } else {
             asAnnot(resizeItem_)->moveHandle(resizeIndex_, resizeItem_->mapFromScene(p));
         }
-        event->accept();
-        return;
+        return true;
     case Mode::Crop:
         editorScene()->setCropRect(QRectF(start_, p));
-        event->accept();
-        return;
+        return true;
     case Mode::Create: {
         const ItemState st = creating_->state();
         if (st.kind == ItemKind::Line || st.kind == ItemKind::Arrow) creating_->setLine(QLineF(start_, p));
         else if (st.kind == ItemKind::Pen) {
             if (QLineF(st.points.last(), p).length() >= 1.0) creating_->addPoint(p);
         } else creating_->setRect(QRectF(start_, p));
-        event->accept();
-        return;
+        return true;
     }
     default:
-        QGraphicsView::mouseMoveEvent(event);
+        return false;
     }
 }
 
 void EditorView::mouseReleaseEvent(QMouseEvent* event) {
     const Mode mode = mode_;
     mode_ = Mode::None;
+    eventScenePos(event);  // ends the nudge if the release comes elsewhere
+    if (!nudgeActive_) lastViewPos_ = event->position().toPoint();
+    struct Notify {
+        EditorView* v;
+        ~Notify() { v->pointerChanged(); }
+    } notify{this};
     switch (mode) {
     case Mode::Pan:
         updateCursor();
@@ -328,10 +420,21 @@ void EditorView::wheelEvent(QWheelEvent* event) {
 
 void EditorView::keyPressEvent(QKeyEvent* event) {
     if (!textEditing()) {
+        const int key = event->key();
+        if ((key == Qt::Key_Left || key == Qt::Key_Right || key == Qt::Key_Up || key == Qt::Key_Down) &&
+            arrowKeysMoveCursor() && (hasCursor_ || mode_ != Mode::None)) {
+            const int step = (event->modifiers() & Qt::ShiftModifier) ? kNudgeShiftStep : kNudgeStep;
+            const int dx = key == Qt::Key_Left ? -step : key == Qt::Key_Right ? step : 0;
+            const int dy = key == Qt::Key_Up ? -step : key == Qt::Key_Down ? step : 0;
+            nudgeCursor(dx, dy);
+            event->accept();
+            return;
+        }
         if (event->key() == Qt::Key_Space) {
             if (!event->isAutoRepeat()) {
                 spaceDown_ = true;
                 updateCursor();
+                pointerChanged();
             }
             event->accept();
             return;
@@ -356,6 +459,7 @@ void EditorView::keyReleaseEvent(QKeyEvent* event) {
     if (event->key() == Qt::Key_Space && !event->isAutoRepeat() && spaceDown_) {
         spaceDown_ = false;
         updateCursor();
+        pointerChanged();
         event->accept();
         return;
     }

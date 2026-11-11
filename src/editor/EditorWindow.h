@@ -52,6 +52,8 @@ public:
     EditorScene* editorScene() const { return scene_; }
     EditorView* view() const { return view_; }
     QUndoStack* undoStack() const { return undo_; }
+    // Settings this window was opened with.
+    const AppSettings& settings() const { return settings_; }
 
     // Annotation items, bottom to top.
     QList<QGraphicsItem*> annotationItems() const;
