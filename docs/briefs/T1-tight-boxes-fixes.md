@@ -42,3 +42,23 @@ Fix in this order, one commit per group, each with a regression test in `test_ti
 Acceptance: `tools/build.ps1 -Test .` 16/16 pass, 0 warnings; `py -3.13
 python/compare_detection.py` PARITY OK; the mean box heights for the 3 samples (tight) in the
 report. Report at most 15 lines: commits, tests, numbers, open issues.
+
+# Round 2 (second Sonnet review of 3761dc4..f4df23e, merged as 42342e6)
+
+Bugs 5 and 6 are confirmed fixed. Trusted inward snapping still has holes (narrow end glyph
+skipped when a wider neighbour is nearer; 60 % shift-0 trust passes wrong offsets on sparse text;
+`wholeLine()` sliver with no centers). Decision (orchestrator): drop the trust machinery for
+horizontal edges and use one rule that is safe by construction:
+
+1. Horizontal edge rule, for every estimate (trusted or not, with or without charCenters):
+   - edge inside an ink cluster: extend outward to that cluster's outer edge;
+   - edge in a gap: if a cluster lies outside within halfChar, extend outward to cover it; else
+     trim inward only through blank columns to the first ink.
+   - No sliver snap-back anywhere: an edge never crosses ink inward. `recognizerShift` may only
+     widen (min/max), or be removed if it no longer helps.
+2. Vertical: `owned()` ignores other lines whose y-range overlaps this line's box or whose center
+   is within 0.5 × this line's height, so dots/accents are not given to an overlapping line.
+3. Tests: narrow end glyphs (`i`, `l`, `.`, `,`, `'`) next to wide neighbours with estimates
+   offset ±1..5 px and charCenters offset 4-5 px; `wholeLine()` with a detector box that cuts a
+   sliver of the first/last glyph; assert in the test that the font really is the requested
+   family (`QFontInfo`), fail with a clear message if not.
