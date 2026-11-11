@@ -107,19 +107,26 @@ bool RegionSession::nudgeCursor(int key, Qt::KeyboardModifiers modifiers) {
     CaptureOverlay* owner = nullptr;
     for (const auto& o : overlays_)
         if (o && o->isPressed()) owner = o;
-    const QRect bounds = owner ? owner->monitor() : frozenRect_;
-    const auto target = aa::capture::nudgeCursor(physicalCursorPos(), key, modifiers, bounds);
+    QList<QRect> monitorRects;
+    for (const auto& o : overlays_)
+        if (o) monitorRects.append(o->monitor());
+    const auto target = nudgeOnMonitors(physicalCursorPos(), key, modifiers, monitorRects,
+                                        owner ? std::optional(owner->monitor()) : std::nullopt);
     if (!target) return false;
-    SetCursorPos(target->x(), target->y());
-    // Windows may adjust the position (gap between monitors, ClipCursor): trust the OS.
-    QPoint actual = physicalCursorPos();
-    if (!bounds.contains(actual)) actual = *target;
+    if (!SetCursorPos(target->x(), target->y()))
+        qWarning("Capture: SetCursorPos(%d, %d) failed (error %lu)", target->x(), target->y(), GetLastError());
+    // Windows may refuse or adjust the move (ClipCursor, secure desktop): the OS is the truth.
+    const QPoint actual = physicalCursorPos();
 
-    CaptureOverlay* dest = owner;
-    if (!dest)
-        for (const auto& o : overlays_)
-            if (o && o->monitor().contains(actual)) dest = o;
+    if (owner) {
+        owner->moveCursorTo(actual);  // clamped to the drag's monitor, as a mouse drag is
+        return true;
+    }
+    CaptureOverlay* dest = nullptr;
+    for (const auto& o : overlays_)
+        if (o && o->monitor().contains(actual)) dest = o;
     if (dest) dest->moveCursorTo(actual);
+    else setActiveOverlay(nullptr);  // on no overlay: no stale hover or magnifier anywhere
     return true;
 }
 
@@ -203,6 +210,9 @@ QPoint CaptureOverlay::toPhysical(const QPointF& logical) const {
 
 QPoint CaptureOverlay::eventPhysical(const QPointF& logical) const {
     const QPoint p = toPhysical(logical);
+    // Integer scaling maps logical positions to physical pixels exactly: nothing to fix.
+    const qreal dpr = devicePixelRatio();
+    if (qFuzzyCompare(dpr, qreal(qRound(dpr)))) return p;
     const QPoint os = physicalCursorPos();
     if (monitor_.contains(os) && qAbs(os.x() - p.x()) <= 1 && qAbs(os.y() - p.y()) <= 1) return os;
     return p;
@@ -211,6 +221,9 @@ QPoint CaptureOverlay::eventPhysical(const QPointF& logical) const {
 void CaptureOverlay::moveCursorTo(const QPoint& physical) {
     const QPoint p(qBound(monitor_.left(), physical.x(), monitor_.right()),
                    qBound(monitor_.top(), physical.y(), monitor_.bottom()));
+    // A nudge with the left button held is a deliberate move: it starts the drag at once,
+    // without the mouse drag threshold, so each press changes the selection by one pixel.
+    if (pressed_) dragging_ = true;
     trackCursor(p, toLogical(QRect(p, QSize(1, 1))).topLeft());
 }
 

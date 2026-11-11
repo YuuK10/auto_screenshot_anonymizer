@@ -71,7 +71,8 @@ public:
     CaptureOverlay(RegionSession* session, QScreen* screen, const QRect& monitor);
 
     void clearHover();
-    // Moves the overlay cursor to `physical` (clamped to this monitor) as a mouse move would.
+    // Arrow-key nudge: moves the overlay cursor to `physical` (clamped to this monitor) as a
+    // mouse move would; with the left button held it starts the drag without the threshold.
     void moveCursorTo(const QPoint& physical);
     bool isPressed() const { return pressed_; }
     const QRect& monitor() const { return monitor_; }  // physical
