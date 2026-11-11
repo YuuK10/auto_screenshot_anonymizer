@@ -277,7 +277,7 @@ double wordEdge(const Word& w, int k, int wl, bool tight) {
     return w.x0 + (w.x1 - w.x0) * k / wl;
 }
 
-RectF spanToBoxImpl(const OcrLine& line, int start, int end, bool tight) {
+RectF spanToBoxImpl(const OcrLine& line, int start, int end, bool tight, SpanEstimate* info = nullptr) {
     const std::u32string text = toU32(line.text);
     const int n = std::max(1, int(text.size()));
     start = std::max(0, start);
@@ -301,6 +301,7 @@ RectF spanToBoxImpl(const OcrLine& line, int start, int end, bool tight) {
     }
 
     bool any = false;
+    bool complete = true;  // every touched word has its CTC character centers
     RectF r;
     for (const Span& sp : spans) {
         if (sp.e <= start || sp.s >= end) continue;
@@ -308,6 +309,14 @@ RectF spanToBoxImpl(const OcrLine& line, int start, int end, bool tight) {
         const int wl = std::max(1, sp.e - sp.s);
         const int cs = std::max(start, sp.s), ce = std::min(end, sp.e);
         const Word& w = *sp.w;
+        if (info) {
+            const bool hasCenters = w.charCenters.size() == wl;
+            complete = complete && hasCenters;
+            if (hasCenters) {
+                if (!any) info->firstCenter = w.charCenters[cs - sp.s];
+                info->lastCenter = w.charCenters[ce - 1 - sp.s];
+            }
+        }
         const double px0 = wordEdge(w, cs - sp.s, wl, tight);
         const double px1 = wordEdge(w, ce - sp.s, wl, tight);
         if (!any) {
@@ -320,7 +329,11 @@ RectF spanToBoxImpl(const OcrLine& line, int start, int end, bool tight) {
             r.y1 = std::max(r.y1, w.y1);
         }
     }
-    if (any) return r;
+    if (any) {
+        if (info) info->trusted = tight && complete;
+        return r;
+    }
+    if (info) info->trusted = false;
     // fallback: interpolate along the full line
     const double px0 = line.x0 + (line.x1 - line.x0) * start / n;
     const double px1 = line.x0 + (line.x1 - line.x0) * end / n;
@@ -332,6 +345,12 @@ RectF spanToBoxImpl(const OcrLine& line, int start, int end, bool tight) {
 RectF spanToBoxCp(const OcrLine& line, int start, int end) { return spanToBoxImpl(line, start, end, false); }
 
 RectF spanToBoxTight(const OcrLine& line, int start, int end) { return spanToBoxImpl(line, start, end, true); }
+
+SpanEstimate estimateSpanTight(const OcrLine& line, int start, int end) {
+    SpanEstimate e;
+    e.box = spanToBoxImpl(line, start, end, true, &e);
+    return e;
+}
 
 RectF spanToBox(const OcrLine& line, int start, int end) {
     return spanToBoxCp(line, toCodePointIndex(line.text, start), toCodePointIndex(line.text, end));
@@ -394,7 +413,7 @@ QString cpMid(const QString& s, int cpStart, int cpEnd) {
 int mapModelAnswer(const QJsonObject& data, const QVector<OcrLine>& lines, int width, int height,
                    QVector<Box>& boxes, const InkRefiner* refiner) {
     auto spanBox = [refiner](const OcrLine& l, int s, int e) {
-        return refiner ? refiner->span(l, spanToBoxTight(l, s, e)) : spanToBoxCp(l, s, e);
+        return refiner ? refiner->span(l, estimateSpanTight(l, s, e)) : spanToBoxCp(l, s, e);
     };
     QHash<int, const OcrLine*> byId;
     for (const OcrLine& l : lines) byId.insert(l.id, &l);  // later ids win, like a dict

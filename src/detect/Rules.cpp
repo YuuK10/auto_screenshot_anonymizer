@@ -102,7 +102,7 @@ QVector<Box> runRules(const QVector<OcrLine>& lines, const Rules& rules, const I
     QVector<Box> boxes;
     for (const OcrLine& l : lines) {
         for (const RuleMatch& m : rules.findMatches(l.text)) {
-            const RectF r = refiner ? refiner->span(l, spanToBoxTight(l, toCodePointIndex(l.text, m.start),
+            const RectF r = refiner ? refiner->span(l, estimateSpanTight(l, toCodePointIndex(l.text, m.start),
                                                                       toCodePointIndex(l.text, m.end)))
                                     : spanToBox(l, m.start, m.end);
             Box b;

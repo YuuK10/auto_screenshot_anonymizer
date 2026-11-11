@@ -8,6 +8,7 @@
 #include <QPainter>
 #include <QtTest>
 
+#include <climits>
 #include <functional>
 
 using namespace aa;
@@ -61,16 +62,17 @@ struct Scene {
     }
 };
 
-Scene makeScene(const QColor& bg, const QColor& fg, const QVector<QStringList>& texts, int pitch, bool gradient = false) {
+Scene makeScene(const QColor& bg, const QColor& fg, const QVector<QStringList>& texts, int pitch, bool gradient = false,
+                int pixelSize = 14) {
     Scene s;
     s.bg = bg;
     s.fg = fg;
     s.gradient = gradient;
     s.font = QFont(QStringLiteral("Arial"));
-    s.font.setPixelSize(14);
+    s.font.setPixelSize(pixelSize);
     const QFontMetricsF fm(s.font);
     const double x = 10;
-    int baseline = 24;
+    int baseline = pixelSize * 17 / 10;
     for (int li = 0; li < texts.size(); ++li, baseline += pitch) {
         DrawnLine d;
         d.parts = texts[li];
@@ -115,7 +117,7 @@ Scene makeScene(const QColor& bg, const QColor& fg, const QVector<QStringList>& 
         }
         s.lines << d;
     }
-    s.image = QImage(int(x + 420), baseline + pitch, QImage::Format_RGB32);
+    s.image = QImage(int(x + 30 * pixelSize), baseline + pitch, QImage::Format_RGB32);
     for (const DrawnLine& d : s.lines) s.ocr << d.line;
     s.image = s.render();
     return s;
@@ -136,6 +138,63 @@ bool inside(const RectF& r, const QPoint& p) { return p.x() >= r.x0 && p.x() < r
 bool inside(const Box& b, const QPoint& p) { return p.x() >= b.x0 && p.x() < b.x1 && p.y() >= b.y0 && p.y() < b.y1; }
 
 QString str(const RectF& r) { return QStringLiteral("(%1,%2)-(%3,%4)").arg(r.x0).arg(r.y0).arg(r.x1).arg(r.y1); }
+
+// Ink pixels of part `pi` of line `li`.
+QVector<QPoint> partInk(const Scene& s, int li, int pi, int threshold = kInkThreshold) {
+    return inkOf(s, s.render([&](int l, int p) { return l == li && p == pi; }), threshold);
+}
+
+// Every point inside the box; on failure `why` names the first point outside.
+bool coversAll(const RectF& r, const QVector<QPoint>& pts, QString* why) {
+    for (const QPoint& p : pts)
+        if (!inside(r, p)) {
+            *why = QStringLiteral("pixel (%1,%2) outside %3").arg(p.x()).arg(p.y()).arg(str(r));
+            return false;
+        }
+    return true;
+}
+
+// Horizontal ink extent [first, last] of `text` drawn alone at x on the scene baseline `li`.
+QPair<int, int> glyphInk(const Scene& s, int li, const QString& text, double x) {
+    QImage img(s.image.size(), QImage::Format_RGB32);
+    img.fill(s.bg);
+    {
+        QPainter p(&img);
+        p.setFont(s.font);
+        p.setPen(s.fg);
+        p.drawText(QPointF(x, s.lines[li].baseline), text);
+    }
+    int a = img.width(), b = -1;
+    for (int y = 0; y < img.height(); ++y)
+        for (int xx = 0; xx < img.width(); ++xx)
+            if (colorDistance(img.pixel(xx, y), s.bg.rgb()) > kInkThreshold) a = std::min(a, xx), b = std::max(b, xx);
+    return {a, b};
+}
+
+// Other text covered by box `r` of part `pi` of line `li`: ink of other lines, or of the
+// other parts of the line beyond the one glyph next to the value (covering one extra
+// neighbouring glyph is acceptable). Returns an empty string when nothing else is covered.
+QString coveredOther(const Scene& s, int li, int pi, double x0, double y0, double x1, double y1, int threshold) {
+    const RectF r{x0, y0, x1, y1};
+    const QFontMetricsF fm(s.font);
+    const DrawnLine& d = s.lines[li];
+    for (int l = 0; l < s.lines.size(); ++l)
+        for (int p = 0; p < s.lines[l].parts.size(); ++p) {
+            if (l == li && p == pi) continue;
+            int lo = INT_MIN, hi = INT_MAX;  // columns where this part may be covered
+            if (l != li || (p != pi - 1 && p != pi + 1)) lo = INT_MAX;  // nowhere
+            else if (p == pi - 1) {
+                const QString& t = d.parts[p];
+                lo = glyphInk(s, li, t.right(1), d.partX[p] + fm.horizontalAdvance(t.left(t.size() - 1))).first;
+            } else {
+                hi = glyphInk(s, li, d.parts[p].left(1), d.partX[p]).second;
+            }
+            for (const QPoint& q : inkOf(s, s.render([&](int a, int b) { return a == l && b == p; }), threshold))
+                if (inside(r, q) && !(q.x() >= lo && q.x() <= hi))
+                    return QStringLiteral("line %1 part %2 pixel (%3,%4) inside %5").arg(l).arg(p).arg(q.x()).arg(q.y()).arg(str(r));
+        }
+    return QString();
+}
 
 // Refined box of part `pi` of line `li` (code point span inside the line text).
 RectF refinedPart(const Scene& s, const InkRefiner& refiner, int li, int pi) {
@@ -227,10 +286,8 @@ private slots:
             for (const QPoint& p : value)
                 QVERIFY2(inside(r, p), qPrintable(QStringLiteral("value pixel (%1,%2) outside %3").arg(p.x()).arg(p.y()).arg(str(r))));
             // covers no ink pixel of anything else (label, suffix, lines above and below)
-            const QVector<QPoint> other =
-                inkOf(s, s.render([&](int li, int pi) { return !(li == c.line && pi == c.part); }), kInkThreshold);
-            for (const QPoint& p : other)
-                QVERIFY2(!inside(r, p), qPrintable(QStringLiteral("other pixel (%1,%2) inside %3").arg(p.x()).arg(p.y()).arg(str(r))));
+            const QString other = coveredOther(s, c.line, c.part, r.x0, r.y0, r.x1, r.y1, kInkThreshold);
+            QVERIFY2(other.isEmpty(), qPrintable(other));
         }
         // whole line fallback = ink extent of the line, inside the line box
         const RectF w = refiner.wholeLine(s.ocr[1]);
@@ -262,7 +319,9 @@ private slots:
         const RectF region{l1.x0 - 6, l1.y0 - 6, l1.x1 + 6, l1.y1 + 2};
         const RectF r = refiner.region(region);
         for (const QPoint& p : inkOf(s, s.render([](int li, int) { return li == 1; }), kInkThreshold)) QVERIFY(inside(r, p));
-        for (const QPoint& p : inkOf(s, s.render([](int li, int) { return li == 0; }), kInkThreshold)) QVERIFY(!inside(r, p));
+        // ink of line 0 inside the region stays covered (it is not a word of the region)
+        for (const QPoint& p : inkOf(s, s.render([](int li, int) { return li == 0; }), kInkThreshold))
+            if (p.x() >= region.x0 && p.x() < region.x1 && p.y() >= region.y0 && p.y() < region.y1) QVERIFY(inside(r, p));
         // no OCR word: shrink to the drawn content
         QImage img(200, 120, QImage::Format_RGB32);
         img.fill(Qt::white);
@@ -280,6 +339,110 @@ private slots:
         // a region cutting the shape finishes it (bounded)
         const RectF cut = r2.region({64, 20, 120, 90});
         QCOMPARE(cut.x0, 60.0);
+    }
+
+    // Estimates that fall short of the value (1-3 px, or half a character for an estimate
+    // without character centers) still cover its first and last glyph, narrow ones included.
+    void inwardEstimates() {
+        const Scene s = makeScene(Qt::white, QColor(20, 20, 20),
+                                  {{QStringLiteral("Session: Jolly quip gyp")},
+                                   {QStringLiteral("id="), QStringLiteral("i1lc.l1i"), QStringLiteral(";x")}},
+                                  19);
+        const InkRefiner refiner(s.image, s.ocr);
+        const OcrLine& l = s.ocr[1];
+        const QFontMetricsF fm(s.font);
+        const double xa = s.lines[1].partX[1], xb = xa + fm.horizontalAdvance(s.lines[1].parts[1]);
+        const double avg = (l.x1 - l.x0) / l.text.size();
+        const QVector<QPoint> value = partInk(s, 1, 1);
+        QString why;
+        for (const double d : {1.0, 2.0, 3.0, 0.5 * avg}) {
+            const RectF r = refiner.span(l, RectF{xa + d, l.y0, xb - d, l.y1});
+            QVERIFY2(coversAll(r, value, &why), qPrintable(QStringLiteral("untrusted, %1 px: ").arg(d) + why));
+        }
+        const SpanEstimate exact = estimateSpanTight(l, 3, 11);
+        QVERIFY(exact.trusted);
+        for (const double d : {1.0, 2.0, 3.0}) {
+            SpanEstimate e = exact;
+            e.box.x0 += d, e.firstCenter += d;
+            e.box.x1 -= d, e.lastCenter -= d;
+            const RectF r = refiner.span(l, e);
+            QVERIFY2(coversAll(r, value, &why), qPrintable(QStringLiteral("trusted, %1 px: ").arg(d) + why));
+        }
+    }
+
+    // An edge that enters the first or last glyph by a sliver only must not drop that glyph
+    // when the estimate is not trusted (wide and narrow glyphs).
+    void glyphsAtSpanEdges() {
+        for (const QString& value : {QStringLiteral("nmwu"), QStringLiteral("mwwm")}) {
+            const Scene s = makeScene(Qt::white, QColor(20, 20, 20),
+                                      {{QStringLiteral("x="), value, QStringLiteral("=x")}}, 19);
+            const InkRefiner refiner(s.image, s.ocr);
+            const OcrLine& l = s.ocr[0];
+            const QFontMetricsF fm(s.font);
+            const double xa = s.lines[0].partX[1];
+            const QPair<int, int> first = glyphInk(s, 0, value.left(1), xa);
+            const QPair<int, int> last =
+                glyphInk(s, 0, value.right(1), xa + fm.horizontalAdvance(value.left(value.size() - 1)));
+            for (const int depth : {1, 2, 3}) {
+                const RectF est{double(first.second + 1 - depth), l.y0, double(last.first + depth), l.y1};
+                const RectF r = refiner.span(l, est);
+                QString why;
+                QVERIFY2(coversAll(r, partInk(s, 0, 1), &why), qPrintable(value + QStringLiteral(" depth %1: ").arg(depth) + why));
+            }
+        }
+    }
+
+    // Large font: i/j dots, accents and umlauts stay inside the line band, even with another
+    // line close above.
+    void accentsAndDots() {
+        QFont f(QStringLiteral("Arial"));
+        f.setPixelSize(36);
+        const QFontMetricsF fm(f);
+        const int pitch = int(std::ceil(fm.ascent() + fm.descent())) + 3;
+        const Scene s = makeScene(Qt::white, QColor(20, 20, 20),
+                                  {{QStringLiteral("Jolly gyp quip")},
+                                   {QStringLiteral("x "), QString::fromUtf8("\xc3\xaf\xc3\xad \xc3\xacij")},
+                                   {QStringLiteral("x "), QString::fromUtf8("\xc3\x89\xc3\x88\xc3\x80\xc3\x96")}},
+                                  pitch, false, 36);
+        const InkRefiner refiner(s.image, s.ocr);
+        QString why;
+        const RectF whole = refiner.wholeLine(s.ocr[1]);
+        QVERIFY2(coversAll(whole, inkOf(s, s.render([](int li, int) { return li == 1; }), kInkThreshold), &why), qPrintable(why));
+        const RectF part = refinedPart(s, refiner, 1, 1);
+        QVERIFY2(coversAll(part, partInk(s, 1, 1), &why), qPrintable(why));
+        const RectF caps = refinedPart(s, refiner, 2, 1);
+        QVERIFY2(coversAll(caps, partInk(s, 2, 1), &why), qPrintable(QStringLiteral("capitals: ") + why));
+        for (const QPoint& p : inkOf(s, s.render([](int li, int) { return li == 0; }), kStrongInkThreshold))
+            QVERIFY2(!inside(part, p), qPrintable(QStringLiteral("line above (%1,%2) inside %3").arg(p.x()).arg(p.y()).arg(str(part))));
+    }
+
+    // A region with one word and a picture keeps the picture covered.
+    void regionKeepsNonText() {
+        const Scene s = makeScene(Qt::white, QColor(20, 20, 20), {{QStringLiteral("Name"), QStringLiteral(" Smith")}}, 19);
+        QImage img = s.image.copy();
+        const OcrLine& l = s.ocr[0];
+        const QRect blob(int(l.x1) + 20, int(l.y0), 30, 26);
+        {
+            QPainter p(&img);
+            p.fillRect(blob, QColor(90, 140, 200));
+        }
+        const InkRefiner refiner(img, s.ocr);
+        const RectF r = refiner.region({l.x0 - 5, l.y0 - 4, double(blob.right()) + 8, double(blob.bottom()) + 6});
+        QVERIFY(inside(r, blob.topLeft()) && inside(r, blob.bottomRight()));
+        QString why;
+        QVERIFY2(coversAll(r, inkOf(s, s.render(), kInkThreshold), &why), qPrintable(why));
+    }
+
+    // Fractional edges are floored (x0, y0) and ceiled (x1, y1), never truncated inward.
+    void fractionalEdges() {
+        QImage img(60, 60, QImage::Format_RGB32);
+        img.fill(Qt::white);
+        Box b;
+        b.x0 = 10.6, b.y0 = 10.4, b.x1 = 20.4, b.y1 = 20.6;
+        const Box p0 = finalizeBoxes({b}, 0, img).first();
+        QCOMPARE(p0.rect(), QRect(QPoint(10, 10), QPoint(20, 20)));
+        const Box p2 = finalizeBoxes({b}, 2, img).first();
+        QCOMPARE(p2.rect(), QRect(QPoint(8, 8), QPoint(22, 22)));
     }
 
     // finalizeBoxes(image): padding covers the faint edges of the value and stops before the
@@ -301,8 +464,8 @@ private slots:
         QVERIFY(f.x1 - f.x0 > b.x1 - b.x0);  // some padding was added
         for (const QPoint& p : inkOf(s, s.render([](int li, int pi) { return li == 1 && pi == 1; }), 0))
             QVERIFY2(inside(f, p), qPrintable(QStringLiteral("value pixel (%1,%2)").arg(p.x()).arg(p.y())));
-        for (const QPoint& p : inkOf(s, s.render([](int li, int pi) { return !(li == 1 && pi == 1); }), kStrongInkThreshold))
-            QVERIFY2(!inside(f, p), qPrintable(QStringLiteral("other pixel (%1,%2)").arg(p.x()).arg(p.y())));
+        const QString other = coveredOther(s, 1, 1, f.x0, f.y0, f.x1, f.y1, kStrongInkThreshold);
+        QVERIFY2(other.isEmpty(), qPrintable(other));
 
         // a box cutting a glyph: the side keeps growing over it
         QImage img(120, 60, QImage::Format_RGB32);
@@ -328,9 +491,10 @@ private slots:
         QCOMPARE(tight.first().rect(), plain.first().rect());
     }
 
-    // Real screenshots: every refined rule box stays inside the old box (horizontally inside the
-    // old padded box: an edge that cuts a glyph moves outward to cover it), and boxes of adjacent
-    // lines no longer overlap vertically.
+    // Real screenshots: every refined rule box stays inside the old box vertically, and
+    // horizontally within about one character of it (an edge that is not trusted, or that cuts
+    // a glyph, moves outward and may cover one neighbouring glyph); boxes of adjacent lines no
+    // longer overlap vertically.
     void samples_data() {
         QTest::addColumn<QString>("name");
         QTest::newRow("http_request") << QStringLiteral("http_request.png");
@@ -357,7 +521,8 @@ private slots:
                 const RectF old = spanToBox(l, m.start, m.end);
                 const RectF est = spanToBoxTight(l, toCodePointIndex(l.text, m.start), toCodePointIndex(l.text, m.end));
                 const RectF r = refiner.span(l, est);
-                QVERIFY2(r.x0 >= old.x0 - 4 && r.y0 >= old.y0 && r.x1 <= old.x1 + 4 && r.y1 <= old.y1,
+                const double avg = (l.x1 - l.x0) / std::max<qsizetype>(1, l.text.size());
+                QVERIFY2(r.x0 >= old.x0 - 1.2 * avg && r.y0 >= old.y0 && r.x1 <= old.x1 + 1.2 * avg && r.y1 <= old.y1,
                          qPrintable(QStringLiteral("%1: %2 not inside %3").arg(l.text.mid(m.start, m.end - m.start), str(r), str(old))));
                 items << Item{l.id, r};
                 oldH += old.y1 - old.y0;

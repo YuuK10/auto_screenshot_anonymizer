@@ -95,10 +95,24 @@ RectF spanToBoxCp(const OcrLine& line, int start, int end);
 // known; otherwise it falls back to the character-count ratio, like spanToBoxCp.
 RectF spanToBoxTight(const OcrLine& line, int start, int end);
 
+// spanToBoxTight with the information the refiner needs to trust the estimate.
+struct SpanEstimate {
+    RectF box;
+    // true when every edge comes from complete CTC character centers (Word::charCenters)
+    bool trusted = false;
+    // x centers of the first and last character of the span (meaningful when trusted)
+    double firstCenter = 0, lastCenter = 0;
+};
+SpanEstimate estimateSpanTight(const OcrLine& line, int start, int end);
+
 // ------------------------------------------------------------------ tight boxes (Refine.cpp)
 // Snaps estimated boxes to the text pixels ("ink") of the image. Security rule: a refined box
 // always covers every ink pixel of the matched characters; when in doubt an edge moves
 // outward, and when the background cannot be estimated the estimate is returned unchanged.
+//
+// Not thread-safe (it caches the analysis of each line): use one refiner per thread. Lines
+// are keyed by their address in `lines` (Detection::lines in detect()): that vector must not
+// be modified or reallocated while the refiner is alive.
 class InkRefiner {
 public:
     // `lines` must outlive the refiner (line pointers are used as keys).
@@ -107,12 +121,16 @@ public:
     InkRefiner(const InkRefiner&) = delete;
     InkRefiner& operator=(const InkRefiner&) = delete;
 
-    // Box of a text span of `line` whose estimated horizontal extent is est.x0..est.x1.
+    // Box of a text span of `line`. Inward snapping is used only for a trusted estimate
+    // (complete character centers and a trusted per-line shift); otherwise every edge only
+    // moves outward to cover the glyphs within half a character outside it.
+    RectF span(const OcrLine& line, const SpanEstimate& est) const;
+    // Untrusted estimate (horizontal extent est.x0..est.x1).
     RectF span(const OcrLine& line, const RectF& est) const;
     // Ink extent of the whole line (AI whole-line fallback).
     RectF wholeLine(const OcrLine& line) const;
-    // AI image region (box_2d): union of the refined OCR words inside it, or the non-background
-    // content of the region when it holds no OCR word.
+    // AI image region (box_2d): union of the refined OCR words inside it and of the ink of
+    // everything else in the region (pictures, signatures, words mostly outside it).
     RectF region(const RectF& r) const;
 
 private:
