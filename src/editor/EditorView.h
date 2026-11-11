@@ -33,7 +33,16 @@ public:
     // no text editing, no Space-pan).
     bool arrowKeysMoveCursor() const;
 
+    // Magnifier loupe (editorMagnifier setting): shown near the cursor with drawing tools.
+    bool loupeVisible() const;
+    // Loupe area in viewport coordinates (loupe + text box), empty when hidden.
+    QRect loupeRect() const;
+    // Text under the loupe: "x, y" of the cursor's image pixel, plus "w × h" while creating or
+    // cropping. Empty when hidden.
+    QString loupeText() const;
+
 protected:
+    void drawForeground(QPainter* painter, const QRectF& rect) override;
     void mousePressEvent(QMouseEvent* event) override;
     void mouseMoveEvent(QMouseEvent* event) override;
     void mouseReleaseEvent(QMouseEvent* event) override;
@@ -62,6 +71,9 @@ private:
     void nudgeCursor(int dx, int dy);
     // Called whenever the pointer, the tool, the mode or the view transform changes.
     void pointerChanged();
+    // Image pixel under the cursor.
+    QPoint cursorPixel() const;
+    void drawLoupe(QPainter& painter, const QRect& box) const;
 
     EditorWindow* window_;
     Tool tool_ = Tool::Select;
@@ -83,6 +95,8 @@ private:
     bool nudgeActive_ = false;
     QPointF nudgeScene_;
     QPoint nudgeViewPos_;
+    // Viewport area where the loupe was last requested to paint.
+    QRect loupeShown_;
 };
 
 }  // namespace aa::editor

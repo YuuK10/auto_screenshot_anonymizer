@@ -4,9 +4,13 @@
 #include "EditorItems.h"
 #include "EditorScene.h"
 #include "EditorWindow.h"
+#include "Theme.h"
 
 #include <QCursor>
+#include <QFontMetrics>
 #include <QKeyEvent>
+#include <QPainter>
+#include <QPolygonF>
 #include <QMouseEvent>
 #include <QScrollBar>
 #include <QWheelEvent>
@@ -45,6 +49,12 @@ constexpr int kNudgeStep = 1;
 constexpr int kNudgeShiftStep = 10;
 // Margin kept between a nudged cursor and the viewport edge when the view scrolls to it.
 constexpr int kNudgeScrollMargin = 24;
+
+// Magnifier loupe, same look as the capture overlay's: 15 x 15 image pixels magnified 8x.
+constexpr int kLoupeSize = 120;  // viewport pixels
+constexpr int kLoupeZoom = 8;
+constexpr int kLoupeSource = kLoupeSize / kLoupeZoom;  // image pixels, centred on the cursor
+constexpr int kLoupeOffset = 20;
 
 }  // namespace
 
@@ -98,7 +108,111 @@ QPointF EditorView::eventScenePos(const QMouseEvent* event) {
     return mapToScene(event->position().toPoint());
 }
 
-void EditorView::pointerChanged() {}
+void EditorView::pointerChanged() {
+    // Repaint only the old and the new loupe areas (the frame pen reaches 1 px outside).
+    const QRect now = loupeRect();
+    if (!loupeShown_.isEmpty() && loupeShown_ != now) viewport()->update(loupeShown_.adjusted(-2, -2, 2, 2));
+    if (!now.isEmpty()) viewport()->update(now.adjusted(-2, -2, 2, 2));
+    loupeShown_ = now;
+}
+
+bool EditorView::loupeVisible() const {
+    // hasCursor_ first: this also runs from the constructor, before the window is complete.
+    return hasCursor_ && window_->settings().editorMagnifier && drawingActive() && !textEditing() &&
+           !spaceDown_ && mode_ != Mode::Pan;
+}
+
+QPoint EditorView::cursorPixel() const {
+    const QPointF p = cursorScenePos();
+    return QPoint(int(std::floor(p.x())), int(std::floor(p.y())));
+}
+
+QString EditorView::loupeText() const {
+    if (!loupeVisible()) return {};
+    const QPoint px = cursorPixel();
+    QString text = QStringLiteral("%1, %2").arg(px.x()).arg(px.y());
+    QSizeF size;
+    if (mode_ == Mode::Crop) {
+        size = editorScene()->cropRect().size();
+    } else if (mode_ == Mode::Create && creating_) {
+        const ItemState st = creating_->state();
+        if (st.kind == ItemKind::Line || st.kind == ItemKind::Arrow) {
+            size = QSizeF(std::abs(st.line.dx()), std::abs(st.line.dy()));
+        } else if (st.kind == ItemKind::Pen) {
+            size = QPolygonF(st.points).boundingRect().size();
+        } else {
+            size = st.rect.normalized().size();
+        }
+    } else {
+        return text;
+    }
+    return text + QStringLiteral("\n%1 × %2").arg(qRound(size.width())).arg(qRound(size.height()));
+}
+
+QRect EditorView::loupeRect() const {
+    if (!loupeVisible()) return {};
+    const int lines = loupeText().count(QLatin1Char('\n')) + 1;
+    const QSize total(kLoupeSize, kLoupeSize + lines * QFontMetrics(font()).height() + 6);
+    // Bottom-right of the cursor, flipped to stay inside the viewport.
+    const QPointF c = viewportTransform().map(cursorScenePos());
+    QPointF topLeft = c + QPointF(kLoupeOffset, kLoupeOffset);
+    if (topLeft.x() + total.width() > viewport()->width()) topLeft.setX(c.x() - kLoupeOffset - total.width());
+    if (topLeft.y() + total.height() > viewport()->height()) topLeft.setY(c.y() - kLoupeOffset - total.height());
+    return QRect(topLeft.toPoint(), total);
+}
+
+void EditorView::drawForeground(QPainter* painter, const QRectF& rect) {
+    QGraphicsView::drawForeground(painter, rect);
+    const QRect box = loupeRect();
+    if (box.isEmpty()) return;
+    // Viewport coordinates: the loupe is a view decoration, never part of the scene (export).
+    painter->save();
+    painter->resetTransform();
+    drawLoupe(*painter, box);
+    painter->restore();
+}
+
+void EditorView::drawLoupe(QPainter& p, const QRect& box) const {
+    const QRectF loupe(box.topLeft(), QSizeF(kLoupeSize, kLoupeSize));
+
+    // Image pixels around the cursor's pixel, as the scene shows them (base image, annotations,
+    // crop shade), at 1:1; the canvas color outside the image.
+    const QPoint px = cursorPixel();
+    QImage source(kLoupeSource, kLoupeSource, QImage::Format_ARGB32_Premultiplied);
+    source.fill(backgroundBrush().color());
+    {
+        QPainter sp(&source);
+        sp.setRenderHint(QPainter::Antialiasing);
+        sp.setRenderHint(QPainter::TextAntialiasing);
+        const QRectF from(px.x() - kLoupeSource / 2, px.y() - kLoupeSource / 2, kLoupeSource, kLoupeSource);
+        scene()->render(&sp, QRectF(source.rect()), from, Qt::IgnoreAspectRatio);
+    }
+    p.setRenderHint(QPainter::SmoothPixmapTransform, false);
+    p.setRenderHint(QPainter::Antialiasing, false);
+    p.drawImage(loupe, source);
+
+    const QColor accent = ui::tokens().accent;
+    const qreal cell = qreal(kLoupeSize) / kLoupeSource;
+    const QRectF centre(loupe.left() + (kLoupeSource / 2) * cell, loupe.top() + (kLoupeSource / 2) * cell, cell, cell);
+    p.setPen(QPen(QColor(255, 255, 255, 120), 1));
+    p.drawLine(QPointF(loupe.left(), centre.center().y()), QPointF(centre.left(), centre.center().y()));
+    p.drawLine(QPointF(centre.right(), centre.center().y()), QPointF(loupe.right(), centre.center().y()));
+    p.drawLine(QPointF(centre.center().x(), loupe.top()), QPointF(centre.center().x(), centre.top()));
+    p.drawLine(QPointF(centre.center().x(), centre.bottom()), QPointF(centre.center().x(), loupe.bottom()));
+    p.setBrush(Qt::NoBrush);
+    p.setPen(QPen(accent, 1));
+    p.drawRect(centre);
+    p.setPen(QPen(accent, 2));
+    p.drawRect(loupe);
+
+    const QRectF textBox(loupe.left(), loupe.bottom() + 2, kLoupeSize, box.height() - kLoupeSize - 2);
+    p.setPen(Qt::NoPen);
+    p.setBrush(QColor(0, 0, 0, 190));
+    p.drawRect(textBox);
+    p.setPen(Qt::white);
+    p.setFont(font());
+    p.drawText(textBox, Qt::AlignCenter, loupeText());
+}
 
 void EditorView::nudgeCursor(int dx, int dy) {
     QPointF p = cursorScenePos();

@@ -117,6 +117,9 @@ private slots:
     void arrowKeysNudgeCreatedShape();
     void arrowKeysClampAndSetting();
     void nudgedPointBeatsScreenRounding();
+    void loupeVisibility();
+    void loupeTextMatchesImagePixel();
+    void loupeIsNotExported();
 };
 
 namespace {
@@ -255,6 +258,126 @@ void TestEditor::nudgedPointBeatsScreenRounding() {
     dragTo(v, QPointF(90, 90));
     QCOMPARE(v->cursorScenePos(), v->mapToScene(v->mapFromScene(QPointF(90, 90))));
     releaseAt(v, QPointF(90, 90));
+}
+
+void TestEditor::loupeVisibility() {
+    auto w = makeWindow();
+    EditorView* v = w->view();
+    v->actualSize();
+    w->setTool(Tool::Rectangle);
+    QVERIFY(!v->loupeVisible());  // the cursor has not been over the view yet
+    hoverTo(v, QPointF(50, 50));
+    QVERIFY(v->loupeVisible());
+    QVERIFY(!v->loupeRect().isEmpty());
+    for (Tool t : {Tool::Frame, Tool::Ellipse, Tool::Line, Tool::Arrow, Tool::Pen, Tool::Redaction, Tool::Crop}) {
+        w->setTool(t);
+        QVERIFY(v->loupeVisible());
+    }
+    w->setTool(Tool::Select);
+    QVERIFY(!v->loupeVisible());
+    QVERIFY(v->loupeRect().isEmpty());
+    QVERIFY(v->loupeText().isEmpty());
+    w->setTool(Tool::Text);
+    QVERIFY(!v->loupeVisible());
+
+    // Space-pan hides it.
+    w->setTool(Tool::Rectangle);
+    QVERIFY(v->loupeVisible());
+    QTest::keyPress(v, Qt::Key_Space);
+    QVERIFY(!v->loupeVisible());
+    QTest::keyRelease(v, Qt::Key_Space);
+    QVERIFY(v->loupeVisible());
+
+    // Leaving the view hides it; it comes back on hover and stays after a nudge.
+    QEvent leave(QEvent::Leave);
+    QApplication::sendEvent(v->viewport(), &leave);
+    QVERIFY(!v->loupeVisible());
+    hoverTo(v, QPointF(50, 50));
+    QVERIFY(v->loupeVisible());
+    key(v, Qt::Key_Right);
+    QVERIFY(v->loupeVisible());
+
+    // Setting off: never shown.
+    AppSettings s = AppSettings::defaults();
+    s.editorMagnifier = false;
+    auto off = makeWindow(s);
+    off->view()->actualSize();
+    off->setTool(Tool::Rectangle);
+    hoverTo(off->view(), QPointF(50, 50));
+    QVERIFY(!off->view()->loupeVisible());
+    QVERIFY(off->view()->loupeRect().isEmpty());
+}
+
+void TestEditor::loupeTextMatchesImagePixel() {
+    const auto coords = [](const QPointF& p) {
+        return QStringLiteral("%1, %2").arg(int(std::floor(p.x()))).arg(int(std::floor(p.y())));
+    };
+    for (const qreal zoom : {1.0, 2.0}) {
+        auto w = makeWindow();
+        EditorView* v = w->view();
+        v->actualSize();
+        if (zoom != 1.0) v->zoomBy(zoom);
+        w->setTool(Tool::Rectangle);
+
+        const QPointF target(37.6, 21.2);
+        hoverTo(v, target);
+        const QPointF under = v->mapToScene(v->mapFromScene(target));
+        QVERIFY(std::abs(under.x() - target.x()) <= 1.0 / zoom && std::abs(under.y() - target.y()) <= 1.0 / zoom);
+        QCOMPARE(v->loupeText(), coords(under));
+
+        // After a nudge the text names the nudged pixel.
+        key(v, Qt::Key_Right);
+        const QPointF nudged = v->cursorScenePos();
+        QCOMPARE(nudged, rounded(under) + QPointF(1, 0));
+        QCOMPARE(v->loupeText(), coords(nudged));
+
+        // While creating: the size in image pixels.
+        pressAt(v, nudged);
+        for (int i = 0; i < 3; ++i) key(v, Qt::Key_Right);
+        for (int i = 0; i < 2; ++i) key(v, Qt::Key_Down);
+        QCOMPARE(v->loupeText(), coords(nudged + QPointF(3, 2)) + QStringLiteral("\n3 × 2"));
+        releaseAt(v, v->cursorScenePos());
+        QCOMPARE(v->loupeText(), coords(nudged + QPointF(3, 2)));
+
+        // While cropping.
+        w->setTool(Tool::Crop);
+        const QPointF start = v->cursorScenePos();
+        pressAt(v, start);
+        key(v, Qt::Key_Right, Qt::ShiftModifier);
+        key(v, Qt::Key_Down);
+        QCOMPARE(v->loupeText(), coords(start + QPointF(10, 1)) + QStringLiteral("\n10 × 1"));
+        releaseAt(v, v->cursorScenePos());
+    }
+}
+
+void TestEditor::loupeIsNotExported() {
+    const QImage img = testImage();
+    auto w = makeWindow(img);
+    w->resize(900, 700);
+    w->show();
+    QVERIFY(QTest::qWaitForWindowExposed(w.get()));
+    EditorView* v = w->view();
+    v->actualSize();
+    w->addItem(frameState(QRectF(10, 10, 40, 30)));
+    w->setTool(Tool::Rectangle);
+    const QImage before = w->renderExport();
+
+    hoverTo(v, QPointF(120.5, 80.5));
+    QVERIFY(v->loupeVisible());
+    const QRect box = v->loupeRect();
+    const QImage shown = v->viewport()->grab().toImage();
+    QCOMPARE(w->renderExport(), before);
+
+    // The centre cell of the loupe shows the cursor's image pixel (8x, nearest neighbour).
+    const QPoint px(int(std::floor(v->cursorScenePos().x())), int(std::floor(v->cursorScenePos().y())));
+    const QPoint inCentre = box.topLeft() + QPoint(7 * 8 + 2, 7 * 8 + 2);
+    QCOMPARE(QColor(shown.pixel(inCentre)).rgb(), QColor(img.pixel(px)).rgb());
+
+    w->setTool(Tool::Select);
+    QVERIFY(!v->loupeVisible());
+    const QImage hidden = v->viewport()->grab().toImage();
+    QVERIFY(shown.copy(box) != hidden.copy(box));
+    QCOMPARE(w->renderExport(), before);
 }
 
 void TestEditor::hiDpiImageExportsAtPixelSize() {
