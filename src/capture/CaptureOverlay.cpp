@@ -1,5 +1,7 @@
 #include "CaptureOverlay.h"
 
+#include "CursorNudge.h"
+
 #include <QGuiApplication>
 #include <QKeyEvent>
 #include <QMouseEvent>
@@ -59,9 +61,10 @@ const MonitorInfo* findMonitor(const QList<MonitorInfo>& list, QScreen* screen) 
 // ---------------------------------------------------------------------------------------------
 // RegionSession
 
-RegionSession::RegionSession(QImage frozen, QRect frozenRect, QList<SnapWindow> windows, bool showMagnifier)
+RegionSession::RegionSession(QImage frozen, QRect frozenRect, QList<SnapWindow> windows, bool showMagnifier,
+                             bool arrowKeysMoveCursor)
     : frozen_(std::move(frozen)), frozenRect_(frozenRect), windows_(std::move(windows)),
-      showMagnifier_(showMagnifier) {}
+      showMagnifier_(showMagnifier), arrowKeysMoveCursor_(arrowKeysMoveCursor) {}
 
 RegionSession::~RegionSession() {
     for (const auto& o : overlays_) delete o.data();
@@ -96,6 +99,35 @@ std::optional<QRect> RegionSession::snapAt(const QPoint& physical) const {
 void RegionSession::setActiveOverlay(CaptureOverlay* active) {
     for (const auto& o : overlays_)
         if (o && o != active) o->clearHover();
+}
+
+bool RegionSession::nudgeCursor(int key, Qt::KeyboardModifiers modifiers) {
+    if (!arrowKeysMoveCursor_ || done_) return false;
+    // The overlay holding the left button keeps the drag on its monitor, as for a real mouse.
+    CaptureOverlay* owner = nullptr;
+    for (const auto& o : overlays_)
+        if (o && o->isPressed()) owner = o;
+    QList<QRect> monitorRects;
+    for (const auto& o : overlays_)
+        if (o) monitorRects.append(o->monitor());
+    const auto target = nudgeOnMonitors(physicalCursorPos(), key, modifiers, monitorRects,
+                                        owner ? std::optional(owner->monitor()) : std::nullopt);
+    if (!target) return false;
+    if (!SetCursorPos(target->x(), target->y()))
+        qWarning("Capture: SetCursorPos(%d, %d) failed (error %lu)", target->x(), target->y(), GetLastError());
+    // Windows may refuse or adjust the move (ClipCursor, secure desktop): the OS is the truth.
+    const QPoint actual = physicalCursorPos();
+
+    if (owner) {
+        owner->moveCursorTo(actual);  // clamped to the drag's monitor, as a mouse drag is
+        return true;
+    }
+    CaptureOverlay* dest = nullptr;
+    for (const auto& o : overlays_)
+        if (o && o->monitor().contains(actual)) dest = o;
+    if (dest) dest->moveCursorTo(actual);
+    else setActiveOverlay(nullptr);  // on no overlay: no stale hover or magnifier anywhere
+    return true;
 }
 
 void RegionSession::selectRect(const QRect& rect) {
@@ -174,6 +206,25 @@ QPoint CaptureOverlay::toPhysical(const QPointF& logical) const {
     const int x = monitor_.left() + qFloor(logical.x() * sx);
     const int y = monitor_.top() + qFloor(logical.y() * sy);
     return QPoint(qBound(monitor_.left(), x, monitor_.right()), qBound(monitor_.top(), y, monitor_.bottom()));
+}
+
+QPoint CaptureOverlay::eventPhysical(const QPointF& logical) const {
+    const QPoint p = toPhysical(logical);
+    // Integer scaling maps logical positions to physical pixels exactly: nothing to fix.
+    const qreal dpr = devicePixelRatio();
+    if (qFuzzyCompare(dpr, qreal(qRound(dpr)))) return p;
+    const QPoint os = physicalCursorPos();
+    if (monitor_.contains(os) && qAbs(os.x() - p.x()) <= 1 && qAbs(os.y() - p.y()) <= 1) return os;
+    return p;
+}
+
+void CaptureOverlay::moveCursorTo(const QPoint& physical) {
+    const QPoint p(qBound(monitor_.left(), physical.x(), monitor_.right()),
+                   qBound(monitor_.top(), physical.y(), monitor_.bottom()));
+    // A nudge with the left button held is a deliberate move: it starts the drag at once,
+    // without the mouse drag threshold, so each press changes the selection by one pixel.
+    if (pressed_) dragging_ = true;
+    trackCursor(p, toLogical(QRect(p, QSize(1, 1))).topLeft());
 }
 
 QRectF CaptureOverlay::toLogical(const QRect& physical) const {
@@ -288,16 +339,20 @@ void CaptureOverlay::mousePressEvent(QMouseEvent* e) {
     pressed_ = true;
     dragging_ = false;
     pressLogical_ = e->position();
-    pressPhysical_ = toPhysical(e->position());
+    pressPhysical_ = eventPhysical(e->position());
     cursor_ = pressPhysical_;
     hasCursor_ = true;
 }
 
 void CaptureOverlay::mouseMoveEvent(QMouseEvent* e) {
-    cursor_ = toPhysical(e->position());
+    trackCursor(eventPhysical(e->position()), e->position());
+}
+
+void CaptureOverlay::trackCursor(const QPoint& physical, const QPointF& logical) {
+    cursor_ = physical;
     hasCursor_ = true;
     session_->setActiveOverlay(this);
-    if (pressed_ && !dragging_ && (e->position() - pressLogical_).manhattanLength() > kDragThreshold)
+    if (pressed_ && !dragging_ && (logical - pressLogical_).manhattanLength() > kDragThreshold)
         dragging_ = true;
     if (!dragging_) updateHover(cursor_);
     update();
@@ -320,12 +375,17 @@ void CaptureOverlay::keyPressEvent(QKeyEvent* e) {
         session_->cancel();
         return;
     }
+    // Auto-repeat is allowed: holding an arrow key keeps moving the cursor.
+    if (session_->nudgeCursor(e->key(), e->modifiers())) {
+        e->accept();
+        return;
+    }
     QWidget::keyPressEvent(e);
 }
 
 void CaptureOverlay::enterEvent(QEnterEvent* e) {
     session_->setActiveOverlay(this);
-    cursor_ = toPhysical(e->position());
+    cursor_ = eventPhysical(e->position());
     hasCursor_ = true;
     updateHover(cursor_);
     update();
