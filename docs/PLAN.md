@@ -559,8 +559,8 @@ One line per package while it runs. A new session uses this table to resume afte
 | M4-integration (agent D) | `docs/briefs/M4-integration.md` | `worktree-agent-a84c0b3a60ff825f1` | `.claude/worktrees/agent-a84c0b3a60ff825f1` | **merged** (747f359, 739b3e2, 28b84e1, review fixes 3dc4f3c; merge 2085ecd; test_analysis 15 cases pass) |
 | M5-settings (agent E) | `docs/briefs/M5-settings.md` | `worktree-agent-ab78471a3d6a411d9` | `.claude/worktrees/agent-ab78471a3d6a411d9` | **merged** (d898715, 0a22377, review fixes 79d901c; merge 550c16f; test_settings 10 cases pass) |
 | V1-fixes (verification) | `docs/briefs/V1-fixes.md` | `worktree-agent-a308cedd8136bfe04` | `.claude/worktrees/agent-a308cedd8136bfe04` | **merged** (7a920fa, a3230b1, review fix d800fb3; merge 3a94eee; test_settings new cases pass) |
-| P1-capture-arrows | `docs/briefs/P1-capture-arrows.md` | (filled at launch) | (filled at launch) | running |
-| P2-editor-precision | `docs/briefs/P2-editor-precision.md` | (filled at launch) | (filled at launch) | running |
+| P1-capture-arrows | `docs/briefs/P1-capture-arrows.md` | `worktree-agent-a55bae730a454422b` | `.claude/worktrees/agent-a55bae730a454422b` | running (from `4507420`) |
+| P2-editor-precision | `docs/briefs/P2-editor-precision.md` | `worktree-agent-a6129a3cdc077048b` | `.claude/worktrees/agent-a6129a3cdc077048b` | running (from `4507420`) |
 | T1-tight-boxes | `docs/briefs/T1-tight-boxes.md` + `docs/briefs/T1-tight-boxes-fixes.md` | `worktree-agent-a03a54f50cf7b5696` | `.claude/worktrees/agent-a03a54f50cf7b5696` | **merged** (rounds: 42342e6, round 2 2d9eeec merged as 9c66b13; 16/16 pass, 0 warnings, PARITY OK; user checked it in the app: "looks good"; merged into `main`) |
 
 Feature branch (orchestrator) for M4–M5: `claude/m4-m5-6bad21`, worktree
