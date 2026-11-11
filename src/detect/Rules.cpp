@@ -98,11 +98,13 @@ QVector<RuleMatch> Rules::findMatches(const QString& text) const {
     return hits;
 }
 
-QVector<Box> runRules(const QVector<OcrLine>& lines, const Rules& rules) {
+QVector<Box> runRules(const QVector<OcrLine>& lines, const Rules& rules, const InkRefiner* refiner) {
     QVector<Box> boxes;
     for (const OcrLine& l : lines) {
         for (const RuleMatch& m : rules.findMatches(l.text)) {
-            const RectF r = spanToBox(l, m.start, m.end);
+            const RectF r = refiner ? refiner->span(l, spanToBoxTight(l, toCodePointIndex(l.text, m.start),
+                                                                      toCodePointIndex(l.text, m.end)))
+                                    : spanToBox(l, m.start, m.end);
             Box b;
             b.x0 = r.x0;
             b.y0 = r.y0;

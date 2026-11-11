@@ -8,6 +8,7 @@
 #include <QJsonDocument>
 
 #include <cstdio>
+#include <memory>
 
 #include <windows.h>
 
@@ -51,6 +52,10 @@ Detection detect(const QImage& image, const DetectOptions& options, const Cancel
         report(DetectStage::Ocr, QStringLiteral("%1 text lines found.").arg(d.lines.size()));
     }
 
+    // Tight boxes: created after the OCR stage (the refiner keeps pointers to d.lines).
+    std::unique_ptr<InkRefiner> refiner;
+    if (options.tightBoxes) refiner = std::make_unique<InkRefiner>(image, d.lines);
+
     if (options.useRules && !d.lines.isEmpty()) {
         if (cancel.isCancelled()) {
             d.cancelled = true;
@@ -59,7 +64,7 @@ Detection detect(const QImage& image, const DetectOptions& options, const Cancel
         report(DetectStage::Rules, QStringLiteral("Applying rules..."));
         const Rules rules(options.customRules);
         d.warnings << rules.warnings();
-        boxes += runRules(d.lines, rules);
+        boxes += runRules(d.lines, rules, refiner.get());
         report(DetectStage::Rules, QStringLiteral("%1 items matched by rules.").arg(boxes.size()));
     }
 
@@ -105,7 +110,7 @@ Detection detect(const QImage& image, const DetectOptions& options, const Cancel
             d.warnings << QStringLiteral("AI answer unusable; continuing with OCR rules only.");
             data = QJsonObject();
         }
-        const int aiCount = mapModelAnswer(data, d.lines, W, H, boxes);
+        const int aiCount = mapModelAnswer(data, d.lines, W, H, boxes, refiner.get());
         report(DetectStage::Ai, QStringLiteral("AI flagged %1 items.").arg(aiCount));
     }
     return finish();
@@ -138,6 +143,7 @@ int runDetectJsonCli(const QStringList& args) {
         if (a == QLatin1String("--no-ai")) options.useAi = false;
         else if (a == QLatin1String("--no-rules")) options.useRules = false;
         else if (a == QLatin1String("--no-ocr")) options.useOcr = false;
+        else if (a == QLatin1String("--no-tight")) options.tightBoxes = false;
         else if (a.startsWith(QLatin1String("--")) || !imagePath.isEmpty()) usage = true;
         else imagePath = a;
     }
@@ -145,7 +151,7 @@ int runDetectJsonCli(const QStringList& args) {
     int rc = 0;
     if (usage || imagePath.isEmpty()) {
         out.insert(QStringLiteral("error"),
-                   QStringLiteral("Usage: AutoAnonymizer.exe --detect-json <image> [--no-ai] [--no-rules] [--no-ocr]"));
+                   QStringLiteral("Usage: AutoAnonymizer.exe --detect-json <image> [--no-ai] [--no-rules] [--no-ocr] [--no-tight]"));
         rc = 2;
     } else {
         const QImage image(imagePath);

@@ -11,6 +11,7 @@
 #include "Models.h"
 
 #include <QByteArray>
+#include <QImage>
 #include <QJsonObject>
 #include <QPair>
 #include <QRegularExpression>
@@ -89,16 +90,55 @@ struct RectF {
 RectF spanToBox(const OcrLine& line, int start, int end);
 // Same with code point indices (exact Python semantics).
 RectF spanToBoxCp(const OcrLine& line, int start, int end);
+// Tight-box variant of spanToBoxCp (code point indices): a partial-word edge between the
+// characters i-1 and i is the midpoint of their CTC centers (Word::charCenters) when they are
+// known; otherwise it falls back to the character-count ratio, like spanToBoxCp.
+RectF spanToBoxTight(const OcrLine& line, int start, int end);
+
+// ------------------------------------------------------------------ tight boxes (Refine.cpp)
+// Snaps estimated boxes to the text pixels ("ink") of the image. Security rule: a refined box
+// always covers every ink pixel of the matched characters; when in doubt an edge moves
+// outward, and when the background cannot be estimated the estimate is returned unchanged.
+class InkRefiner {
+public:
+    // `lines` must outlive the refiner (line pointers are used as keys).
+    InkRefiner(const QImage& image, const QVector<OcrLine>& lines);
+    ~InkRefiner();
+    InkRefiner(const InkRefiner&) = delete;
+    InkRefiner& operator=(const InkRefiner&) = delete;
+
+    // Box of a text span of `line` whose estimated horizontal extent is est.x0..est.x1.
+    RectF span(const OcrLine& line, const RectF& est) const;
+    // Ink extent of the whole line (AI whole-line fallback).
+    RectF wholeLine(const OcrLine& line) const;
+    // AI image region (box_2d): union of the refined OCR words inside it, or the non-background
+    // content of the region when it holds no OCR word.
+    RectF region(const RectF& r) const;
+
+private:
+    struct Impl;
+    Impl* d;
+};
+
+// Ink test shared by the refiner and finalizeBoxes(image): dominant color of the pixels of
+// `rect` (quantized histogram); returns false when it covers less than `minShare` of them.
+bool estimateBackground(const QImage& rgb32, const QRect& rect, double minShare, QRgb* bg);
+// Max channel difference between two colors (0..255).
+int colorDistance(QRgb a, QRgb b);
+// Thresholds (max channel difference to the background) used for ink detection.
+constexpr int kInkThreshold = 32;        // refining: includes anti-aliased glyph edges
+constexpr int kStrongInkThreshold = 72;  // padding: neighbouring text that stops a side
 
 // ------------------------------------------------------------------ detect() stages
 // Rule boxes for every OCR line (python detect(): the `use_rules` block). Not normalized.
-QVector<Box> runRules(const QVector<OcrLine>& lines, const Rules& rules);
+// With a refiner, the boxes are fitted to the text pixels (DetectOptions::tightBoxes).
+QVector<Box> runRules(const QVector<OcrLine>& lines, const Rules& rules, const InkRefiner* refiner = nullptr);
 
 // Maps a parsed model answer onto OCR lines and image regions (python detect(): findings,
 // repeated-value propagation, regions). Appends to `boxes` (not normalized). Returns the
-// number of items flagged by the AI.
+// number of items flagged by the AI. With a refiner, the boxes are fitted to the text pixels.
 int mapModelAnswer(const QJsonObject& data, const QVector<OcrLine>& lines, int width, int height,
-                   QVector<Box>& boxes);
+                   QVector<Box>& boxes, const InkRefiner* refiner = nullptr);
 
 // python detect(): `[b.normalized() for b in boxes if b.normalized().area() > 0]`.
 QVector<Box> normalizeBoxes(const QVector<Box>& boxes);
