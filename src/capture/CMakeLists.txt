@@ -1,6 +1,7 @@
 # Capture module (agent A): global hotkeys, screen grab, region overlay.
 add_library(aa_capture STATIC
     HotkeyMatcher.h HotkeyMatcher.cpp
+    CursorNudge.h CursorNudge.cpp
     KeyboardHook.cpp
     ScreenGrabber.h ScreenGrabber.cpp
     WindowList.h WindowList.cpp
