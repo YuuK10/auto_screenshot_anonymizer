@@ -130,6 +130,7 @@ private slots:
     void nudgeClearedOnToolAndImageChange();
     void arrowKeyModifiers();
     void viewTakesFocusOnEnter();
+    void resizeHandleCursors();
 };
 
 namespace {
@@ -862,6 +863,56 @@ void TestEditor::openCountAndClosing() {
     QCOMPARE(closings, 1);
     QCOMPARE(starts, 0);
     setAnalysisHandler({});
+}
+
+void TestEditor::resizeHandleCursors() {
+    auto w = makeWindow();
+    EditorView* v = w->view();
+    v->actualSize();
+    const auto shapeAt = [v](const QPointF& p) {
+        hoverTo(v, p);
+        return v->viewport()->cursor().shape();
+    };
+
+    // Rectangle (40,30)-(120,90): it stays selected after drawing.
+    w->setTool(Tool::Rectangle);
+    pressAt(v, QPointF(40, 30));
+    dragTo(v, QPointF(120, 90));
+    releaseAt(v, QPointF(120, 90));
+    w->setTool(Tool::Select);
+    QCOMPARE(shapeAt(QPointF(40, 30)), Qt::SizeFDiagCursor);
+    QCOMPARE(shapeAt(QPointF(120, 90)), Qt::SizeFDiagCursor);
+    QCOMPARE(shapeAt(QPointF(120, 30)), Qt::SizeBDiagCursor);
+    QCOMPARE(shapeAt(QPointF(40, 90)), Qt::SizeBDiagCursor);
+    QCOMPARE(shapeAt(QPointF(80, 30)), Qt::SizeVerCursor);
+    QCOMPARE(shapeAt(QPointF(80, 90)), Qt::SizeVerCursor);
+    QCOMPARE(shapeAt(QPointF(40, 60)), Qt::SizeHorCursor);
+    QCOMPARE(shapeAt(QPointF(120, 60)), Qt::SizeHorCursor);
+    QCOMPARE(shapeAt(QPointF(80, 60)), Qt::ArrowCursor);  // inside, no handle
+
+    // The cursor is kept during the drag and follows a mirrored corner: the top-right handle
+    // dragged below-left of the box becomes its bottom-left corner.
+    pressAt(v, QPointF(120, 30));
+    QCOMPARE(v->viewport()->cursor().shape(), Qt::SizeBDiagCursor);
+    dragTo(v, QPointF(20, 110));
+    QCOMPARE(v->viewport()->cursor().shape(), Qt::SizeBDiagCursor);
+    dragTo(v, QPointF(20, 10));  // now the top-left corner
+    QCOMPARE(v->viewport()->cursor().shape(), Qt::SizeFDiagCursor);
+    releaseAt(v, QPointF(20, 10));
+    QCOMPARE(v->viewport()->cursor().shape(), Qt::SizeFDiagCursor);  // still on the handle
+
+    // Line end points: the closest direction.
+    w->setTool(Tool::Line);
+    pressAt(v, QPointF(30, 100));
+    dragTo(v, QPointF(150, 100));
+    releaseAt(v, QPointF(150, 100));
+    w->setTool(Tool::Select);
+    QCOMPARE(shapeAt(QPointF(150, 100)), Qt::SizeHorCursor);
+    QCOMPARE(shapeAt(QPointF(30, 100)), Qt::SizeHorCursor);
+
+    // Other tools keep their cursor over a handle.
+    w->setTool(Tool::Rectangle);
+    QCOMPARE(shapeAt(QPointF(150, 100)), Qt::CrossCursor);
 }
 
 QTEST_MAIN(TestEditor)

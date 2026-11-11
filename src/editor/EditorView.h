@@ -62,7 +62,15 @@ private:
     EditorScene* editorScene() const;
     bool textEditing() const;
     void zoomChanged();
+    // Sets the viewport cursor from the tool, the mode and, with the Select tool, the resize
+    // handle under the pointer (or being dragged).
     void updateCursor();
+    // Resize handle of a selected annotation at scene point `p` (first match in selection order,
+    // the same one a press there grabs).
+    bool handleAt(const QPointF& p, QGraphicsItem** item, int* index) const;
+    // Resize cursor for a handle: diagonal on box corners, vertical / horizontal on box edges,
+    // the closest direction for line end points.
+    Qt::CursorShape handleCursor(QGraphicsItem* item, int index) const;
     // Frame, Rectangle, Ellipse, Line, Arrow, Pen, Redaction, Crop, or a running handle drag.
     bool drawingActive() const;
     // Scene point of a mouse event; the nudge point when the event comes where the nudge put
