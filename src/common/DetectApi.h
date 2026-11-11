@@ -29,6 +29,9 @@ struct DetectOptions {
     bool think = true;
     int timeoutSec = 600;
     int maxSide = 1600;
+    // Fit every box to the text pixels of the image (see AppSettings::tightBoxes).
+    // false = boxes exactly as the Python pipeline computes them (parity tests, --no-tight).
+    bool tightBoxes = true;
     // Categories kept in the prompt and in the results. Empty = all sensitiveCategories().
     QStringList enabledCategories;
     QVector<CustomRule> customRules;  // appended after the built-in rules
@@ -75,6 +78,12 @@ bool warmUpDetector(QString* error = nullptr);
 // Pads every box by `padding` (clamped to the image) then merges duplicates
 // (python: merge_boxes([b.padded(padding, W, H) for b in boxes])).
 QVector<Box> finalizeBoxes(const QVector<Box>& boxes, int padding, int width, int height);
+
+// Tight-box variant (AppSettings::tightBoxes): pads each side of each box by up to `padding`
+// pixels but stops a side before it reaches text pixels (ink) that are not already inside the
+// box, so the padding never covers a neighbouring line or character; then merges like
+// finalizeBoxes(). Boxes are clamped to the image rectangle.
+QVector<Box> finalizeBoxes(const QVector<Box>& boxes, int padding, const QImage& image);
 
 // python redact.merge_boxes.
 QVector<Box> mergeBoxes(const QVector<Box>& boxes);

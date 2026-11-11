@@ -235,6 +235,28 @@ Choices made by the user (all four were the recommended options):
 - Dev tool `ui_preview` (`tools/ui_preview/`) renders the editor and the settings in both themes
   to PNG files: `build/default/bin/ui_preview.exe samples/contact_card.png <folder>`.
 
+### 3.19 Tight redaction boxes (decided with the user on 2026-11-11)
+
+Problem reported by the user: detected boxes, above all the AI ones, are too big and cover
+neighbouring text when lines are close. Causes found: DBNet line boxes are unclipped (≈ 23 px tall
+for a ≈ 29 px line pitch) and word boxes reuse that height, then `padding` is added on every side;
+partial-word edges are placed by character-count ratio (1–2 characters off with proportional
+fonts); AI fuzzy spans, whole-line fallback and coarse `box_2d` regions. A second AI call for
+coordinates was rejected (the model only names the text; the error is in the text-to-pixel
+mapping, and it would double the analysis time).
+Plan approved by the user (package `T1-tight-boxes`, brief `docs/briefs/T1-tight-boxes.md`):
+
+- Character positions from the recognizer's CTC columns (`Word::charCenters`, contract) instead of
+  the character-count ratio.
+- Ink snapping: background color per OCR line, ink mask, the whole line's ink rows give the box
+  height, edges snapped to gaps between glyphs. Security rule: when unsure an edge moves outward
+  (covers a whole extra glyph), never inward; unreliable background (gradient, photo) = old box.
+- AI `box_2d` regions snap to the OCR words they overlap, else shrink to non-background content.
+- Padding stops before other text (`finalizeBoxes(boxes, padding, image)`, contract).
+- Setting `tightBoxes` (default on, Detection tab "Fit boxes tightly to the text"); CLI
+  `--no-tight` keeps the Python-parity pipeline for `python/compare_detection.py` and the golden
+  tests.
+
 ---
 
 ## 4. Environment facts (checked 2026-11-10)
@@ -521,6 +543,7 @@ One line per package while it runs. A new session uses this table to resume afte
 | M4-integration (agent D) | `docs/briefs/M4-integration.md` | `worktree-agent-a84c0b3a60ff825f1` | `.claude/worktrees/agent-a84c0b3a60ff825f1` | **merged** (747f359, 739b3e2, 28b84e1, review fixes 3dc4f3c; merge 2085ecd; test_analysis 15 cases pass) |
 | M5-settings (agent E) | `docs/briefs/M5-settings.md` | `worktree-agent-ab78471a3d6a411d9` | `.claude/worktrees/agent-ab78471a3d6a411d9` | **merged** (d898715, 0a22377, review fixes 79d901c; merge 550c16f; test_settings 10 cases pass) |
 | V1-fixes (verification) | `docs/briefs/V1-fixes.md` | `worktree-agent-a308cedd8136bfe04` | `.claude/worktrees/agent-a308cedd8136bfe04` | **merged** (7a920fa, a3230b1, review fix d800fb3; merge 3a94eee; test_settings new cases pass) |
+| T1-tight-boxes | `docs/briefs/T1-tight-boxes.md` | see the History row "Tight boxes" (agent branch `worktree-agent-<id>`) | `.claude/worktrees/agent-<id>` | **running** (started from the orchestrator branch `claude/redaction-box-placement-a04280`) |
 
 Feature branch (orchestrator) for M4–M5: `claude/m4-m5-6bad21`, worktree
 `.claude/worktrees/m4-m5-6bad21`, cut from `claude/ai-screenshot-app-continue-45269f` (`92b9ad4`)
@@ -550,11 +573,31 @@ worktrees/branches are merged and can be removed. Check a running agent: `git lo
 | 2026-11-11 | Release to `main` | Done | User asked to merge into `main`. `main` (`d79353f`, the original Python CLI) had no other commits, so it was fast-forwarded to the verified feature branch (this commit) in the root checkout and pushed (`git push origin main`). `claude/ai-screenshot-app-0502e3` points to the same commit. Build of `main` (`e1d21bb`) in the root checkout: `tools/build.ps1 -Test .` 0 warnings, 15/15 pass; `scripts/build-release.ps1` → `dist/AutoAnonymizer.exe` 70.2 MB, system DLLs only. |
 | 2026-11-11 | V1-fixes | **Merged** | Agent (Opus, medium, worktree `agent-a308cedd8136bfe04`): Settings dialog event filter eats Return/Enter in the rule test field and the rules table (the table opens the current cell editor, only when the table itself has focus; an open cell editor still commits; other fields keep Enter = OK); `python/compare_detection.py` runs the CLI with `APPDATA` = an empty temporary folder. New `test_settings` cases `enterInRuleTestFieldKeepsDialogOpen`, `enterInRulesTableKeepsDialogOpen`, `enterInRuleSpinBoxOpensNoEditor`, `enterInOtherFieldStillAccepts`. Sonnet review: 0 blocking; 1 risk fixed (d800fb3: Enter ignored by the group spin box bubbled to the table and opened another cell's editor). After merge 3a94eee: `tools/build.ps1 -Test .` 0 warnings, 15/15 pass; `py -3.13 python/compare_detection.py` = PARITY OK **with the user's customised settings file in place**. Not re-checked by hand: Enter in the dialog (covered by the tests). |
 | 2026-11-11 | UI redesign | **Merged into `main`** | New session, worktree `.claude/worktrees/frontend-redesign-professional-54fba6`, branch `claude/frontend-redesign-professional-54fba6` (from `main` `498b0f6`). Done by the orchestrator alone (no agent): decisions in §3.18. New module `src/ui/` (`aa_ui`: `Theme`, `AppStyle`, `Icons`, `ColorButton`), editor window rebuilt (tool rail, actions bar, contextual properties bar, Analyze ▾ model menu, zoom drop-down), settings dialog restyled (model drop-down, font previews, color drop-downs, tab icons), tray menu icons, `aa::ui::installTheme` in `main.cpp`. Contract change: `AnalysisChoice` + `IEditorDocument::analysisChoice()` (default implementation, `src/common/EditorApi.h`), used in `AnalysisController::start`. Dev tool `tools/ui_preview` renders both themes to PNG (checked: all 10 tools fit in a 640x460 window, spin arrows visible in dark mode). Build through the junction `C:\Users\LOICS\Dev\aa-redesign` (path length, §9): `tools/build.ps1 -Test .` 0 warnings, 15/15 pass. The user tested the build in the real app and asked to push it to `main`: `main` fast-forwarded to the branch tip and pushed (`git push origin HEAD:main`); root checkout fast-forwarded too. Release from the root checkout: `scripts/build-release.ps1` -> `dist/AutoAnonymizer.exe` **70.3 MB** (73 664 512 B), system DLLs only. |
+| 2026-11-11 | Tight boxes | Started | New session, worktree `agitated-khayyam-5fbd4d`, branch `claude/redaction-box-placement-a04280` from `main` `d97ee80`. User asked for more precise redaction boxes (AI boxes too big on tight text); plan approved (§3.19). Orchestrator contract changes in `src/common/` (`Word::charCenters`, `AppSettings::tightBoxes` + INI key `detection/tightBoxes`, `DetectOptions::tightBoxes`, `finalizeBoxes(boxes, padding, image)` declared). Coding agent T1 started (Opus, medium, worktree isolation); its branch is written here when known. |
 | 2026-11-10 | M2 + M1 | Merged | Editor then capture merged into the feature branch before detect (M3 still running; contracts are frozen, so the order does not matter). Sonnet reviews done; fixes applied by the agents (capture 5f21e68: hotkey callback after uninstall, GDI null checks, child-window cap/clipping; editor 6caed9a: base image DPR forced to 1, opaque solid boxes, redaction rect snapped outward without antialiasing, fail-closed pixelate, text committed before image ops, filename sanitizing). Orchestrator fix: `src/app/Autostart.cpp` Run-key path used invalid escapes (now a raw string). Full `ctest`: 5/5 pass, 0 warnings. Not tested yet: UI driven by hand (overlay, drawing, handles, crop Enter/Esc, drop). Review notes left for the manual check: Win/Alt hotkey release side effects, injected PrtSc events are swallowed, overlay Esc focus if SetForegroundWindow fails, mixed-DPI loupe offsets, own windows visible in the frozen grab. |
 | 2026-11-10 | Test harness | Done | vcpkg static qtbase has no `offscreen` platform plugin: QTEST_MAIN tests hung. `aa_add_test` now imports `Qt6::QMinimalIntegrationPlugin` and sets `QT_QPA_PLATFORM=minimal`; guard test `test_gui_platform`. Agent A open points for the manual check: Esc focus on the overlay, mixed-DPI mapping, loupe at monitor edges; TrayApp should delay the grab after a tray-menu click (menu fade may be captured). |
 | 2026-11-10 | M0 | **Done** | Dependencies built (static Qt 6.11.3, OpenCV 4.14.0, Clipper2 2.0.1). App builds; `test_common` passes (7 tests). `AutoAnonymizer.exe` (RelWithDebInfo, no OCR models yet) = 31.7 MB, depends on system DLLs only (`icuuc.dll` is the Windows ICU forwarder in System32), idle RAM 23 MB, runs from an empty folder, single instance works (second launch exits with code 0). Fixes during M0: `tools/build.ps1` (VS dev shell overrides `VCPKG_ROOT`; PS 5.1 native stderr), tests use `QT_QPA_PLATFORM=offscreen` (QTEST_GUILESS_MAIN rejects `-platform`), settings file moved to `%APPDATA%` with INI section `[app]` instead of `general`. Not verified by Claude: clicking the tray menu entries (stub capture/editor). |
 
 ### Next steps
+
+**Current work (2026-11-11): T1-tight-boxes** (§3.19). Orchestrator worktree
+`.claude/worktrees/agitated-khayyam-5fbd4d`, branch `claude/redaction-box-placement-a04280` (from
+`main` `d97ee80`). Contract changes committed there (`Word::charCenters`, `tightBoxes` setting and
+`DetectOptions` field, `finalizeBoxes(boxes, padding, image)` declared). One coding agent runs the
+brief `docs/briefs/T1-tight-boxes.md`. Steps left for the orchestrator:
+
+1. When the agent reports: `git log --oneline <contract commit>..<agent branch>`; Sonnet review
+   (`caveman:cavecrew-reviewer`) of that range; send fixes back to the agent if needed.
+2. Merge the agent branch into `claude/redaction-box-placement-a04280`;
+   `powershell -ExecutionPolicy Bypass -File tools/build.ps1 -Test .` (0 warnings, all pass, test
+   count = 15 + the new ones); `py -3.13 python/compare_detection.py` = PARITY OK.
+3. Ask the user to check the boxes in the real app (`build/default/bin/AutoAnonymizer.exe`,
+   Analyze on `samples/http_request.png` and a tight real screenshot); then update §10, commit,
+   push, and offer to fast-forward `main`.
+4. If interrupted: resume procedure in `CLAUDE.md` with the agent branch from the History row
+   "Tight boxes" (`git branch --list "worktree-agent-*"` lists the candidates).
+
+Older steps (all done except 8):
 
 Always kept current (rule in `CLAUDE.md` → "Documentation duty"). Do them in this order.
 Last updated: 2026-11-11, steps 1–7 done (verification passed, V1-fixes merged as 3a94eee,

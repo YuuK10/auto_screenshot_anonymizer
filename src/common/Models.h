@@ -13,6 +13,10 @@ namespace aa {
 struct Word {
     QString text;
     double x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+    // Tight-box extension (not in the Python model): x center of each code point of `text`
+    // in image coordinates, taken from the recognizer's CTC time-step columns. Same length as
+    // the code points of `text`, or empty when unknown (then positions are interpolated).
+    QVector<double> charCenters;
 };
 
 // One OCR text line. `id` is the index after sorting by (round(y0 / 8), x0).

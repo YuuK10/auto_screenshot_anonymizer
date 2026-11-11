@@ -63,6 +63,9 @@ struct AppSettings {
     int maxSide = 1600;                  // longest side of the image sent to the AI
     QStringList enabledCategories;       // default: all sensitiveCategories()
     int padding = 4;                     // extra pixels around each detected box
+    // Fit each detected box to the text pixels of the image (ink snapping) and stop the
+    // padding before other text. false = the Python pipeline's boxes, unchanged.
+    bool tightBoxes = true;
     int pixelSize = 12;                  // pixelate block size (>= 2)
     QColor boxColor = Qt::black;         // solid box color
     QVector<CustomRule> customRules;

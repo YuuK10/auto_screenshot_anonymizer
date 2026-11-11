@@ -100,6 +100,7 @@ AppSettings AppSettings::load() {
     if (q.contains(QStringLiteral("detection/enabledCategories")))
         s.enabledCategories = q.value(QStringLiteral("detection/enabledCategories")).toStringList();
     s.padding = std::max(0, i("detection/padding", s.padding));
+    s.tightBoxes = b("detection/tightBoxes", s.tightBoxes);
     s.pixelSize = std::max(2, i("detection/pixelSize", s.pixelSize));
     s.boxColor = col("detection/boxColor", s.boxColor);
 
@@ -151,6 +152,7 @@ void AppSettings::save() const {
     q.setValue(QStringLiteral("detection/maxSide"), maxSide);
     q.setValue(QStringLiteral("detection/enabledCategories"), enabledCategories);
     q.setValue(QStringLiteral("detection/padding"), padding);
+    q.setValue(QStringLiteral("detection/tightBoxes"), tightBoxes);
     q.setValue(QStringLiteral("detection/pixelSize"), pixelSize);
     q.setValue(QStringLiteral("detection/boxColor"), boxColor.name(QColor::HexArgb));
 

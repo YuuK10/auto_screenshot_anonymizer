@@ -10,6 +10,7 @@ DetectOptions detectOptionsFrom(const AppSettings& s) {
     o.think = s.think;
     o.timeoutSec = s.timeoutSec;
     o.maxSide = s.maxSide;
+    o.tightBoxes = s.tightBoxes;
     o.enabledCategories = s.enabledCategories;
     o.customRules = s.customRules;
     return o;
