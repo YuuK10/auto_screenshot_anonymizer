@@ -2,6 +2,7 @@
 
 #include "ColorButton.h"
 #include "DetectApi.h"
+#include "Dialogs.h"
 #include "FileNames.h"
 #include "HotkeyEdit.h"
 #include "HotkeyMatcher.h"
@@ -188,8 +189,8 @@ QWidget* SettingsDialog::buildOutputTab() {
     saveFolder_->setObjectName(QStringLiteral("saveFolder"));
     auto* browse = new QPushButton(ui::icon(ui::Icon::Folder), QStringLiteral("Browse..."));
     connect(browse, &QPushButton::clicked, this, [this] {
-        const QString dir = QFileDialog::getExistingDirectory(this, QStringLiteral("Quick-save folder"),
-                                                              saveFolder_->text());
+        // Window-modal: blocks this window only, never a capture or an editor (ui/Dialogs.h).
+        const QString dir = ui::pickExistingDirectory(this, QStringLiteral("Quick-save folder"), saveFolder_->text());
         if (!dir.isEmpty()) saveFolder_->setText(QDir::toNativeSeparators(dir));
     });
     auto* folderRow = new QHBoxLayout;
@@ -758,12 +759,31 @@ void SettingsDialog::done(int result) {
 
 namespace aa {
 
-bool openSettingsDialog(QWidget* parent, AppSettings& settings) {
-    settings::SettingsDialog dialog(settings, parent);
-    if (dialog.exec() != QDialog::Accepted) return false;
-    settings = dialog.values();
-    settings.save();
-    return true;
+void showSettingsDialog(const AppSettings& settings, std::function<void(const AppSettings&)> onAccepted) {
+    // Non-modal on purpose: exec() made the dialog application-modal, and Qt then blocked all
+    // input to the capture overlay and the editor windows opened while it was visible.
+    static QPointer<settings::SettingsDialog> open;
+    if (open) {
+        if (open->isMinimized()) open->showNormal();
+        open->raise();
+        open->activateWindow();
+        return;
+    }
+    auto* dialog = new settings::SettingsDialog(settings);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);  // done() closes it, so OK and Cancel delete it too
+    dialog->setWindowModality(Qt::NonModal);
+    QObject::connect(dialog, &QDialog::accepted, dialog, [dialog, onAccepted = std::move(onAccepted)] {
+        const AppSettings values = dialog->values();
+        values.save();
+        if (onAccepted) onAccepted(values);
+    });
+    // Quitting from the tray menu while the window is open: close it so the hotkey fields
+    // remove their keyboard hook.
+    QObject::connect(qApp, &QCoreApplication::aboutToQuit, dialog, &QWidget::close);
+    open = dialog;
+    dialog->show();
+    dialog->raise();
+    dialog->activateWindow();
 }
 
 }  // namespace aa

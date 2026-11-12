@@ -56,6 +56,24 @@ jobs:
           if-no-files-found: error
           retention-days: ${{ inputs.retention-days || 30 }}
 
+      # upload-artifact needs one root folder for all files: the vcpkg logs (C:) are copied
+      # next to the build logs in the checkout (D:) first.
+      - name: Collect the vcpkg logs
+        if: failure()
+        continue-on-error: true  # diagnostics only, never fails the job
+        shell: pwsh
+        run: |
+          if (-not $env:VCPKG_ROOT) { exit 0 }
+          $src = Join-Path $env:VCPKG_ROOT 'buildtrees'
+          if (-not (Test-Path $src)) { exit 0 }
+          $src = (Resolve-Path $src).Path
+          $dst = Join-Path $env:GITHUB_WORKSPACE 'build/vcpkg-logs'
+          Get-ChildItem $src -Recurse -File -Filter *.log | ForEach-Object {
+            $target = Join-Path $dst $_.FullName.Substring($src.Length).TrimStart('\', '/')
+            New-Item -ItemType Directory -Force -Path (Split-Path $target) | Out-Null
+            Copy-Item -LiteralPath $_.FullName -Destination $target
+          }
+
       - name: Upload the build logs
         if: failure()
         uses: actions/upload-artifact@v7
@@ -63,7 +81,7 @@ jobs:
           name: build-logs-${{ github.run_attempt }}
           path: |
             build/*.log
-            ${{ env.VCPKG_ROOT }}/buildtrees/**/*.log
+            build/vcpkg-logs/
           if-no-files-found: ignore
           retention-days: 7
 

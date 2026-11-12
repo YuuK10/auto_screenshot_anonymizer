@@ -139,7 +139,7 @@ Flattening happens only on copy/save. `QUndoStack` for everything (including cro
 
 Each detection becomes a regular redaction object tagged `ai` or `rules`, with tooltip (category,
 masked text, reason). The user can delete/resize/move it like a manual one. All results of one
-analysis are added in one undo macro. An editor-only visual marker (e.g. dashed tinted outline)
+analysis are added in one undo macro (since 2026-11-12, two macros when the AI runs: §3.22). An editor-only visual marker (e.g. dashed tinted outline)
 distinguishes them; it is never exported.
 
 ### 3.12 Analysis while editing — **non-blocking**
@@ -166,6 +166,19 @@ changed during analysis (crop/scale/expand), discard results and offer to re-run
 - **English UI** only.
 - **Start with Windows** option (HKCU `Software\Microsoft\Windows\CurrentVersion\Run`).
 - Single instance (second launch signals the running one and exits).
+- **Tray windows never block the rest of the app** (bug reported by the user on 2026-11-12: a
+  capture taken while Settings was open froze the overlay until Esc). Settings and About are
+  **non-modal** single-instance windows (`showSettingsDialog` in `src/common/SettingsApi.h`; a
+  second request brings the open window forward). Never open a tray-level window with `exec()`
+  or a static `QMessageBox`/`QFileDialog` helper while a capture may start: Qt then blocks input
+  to every other window, the capture overlay included.
+- **Every other dialog blocks only its own window** (user request 2026-11-12, before merging the
+  fix above into `main`): Scale, Expand canvas (and its margin color), Save as, save errors,
+  analysis questions/errors, the color pickers ("Custom color..." in the editor and in Settings),
+  the Settings folder picker and the tray *Open image...* are `Qt::WindowModal`, through the
+  helpers in `src/ui/Dialogs.h` (`execWindowModal`, `showWarning`, `pickColor`,
+  `pickExistingDirectory`, `pickOpenFileName`, `pickSaveFileName`). Tray dialogs have no window:
+  they are owned by an invisible window (`TrayApp::dialogOwner()`), so they block only that one.
 
 ### 3.15 Settings dialog must expose
 
@@ -282,6 +295,36 @@ top/bottom handles, horizontal on the left/right handles. Line/arrow end points 
 cursor closest to the line direction (orchestrator default, not asked). The cursor stays during
 the handle drag. Implemented in `EditorView::updateCursor` / `handleAt` / `handleCursor`
 (`src/editor/EditorView.cpp`); test `test_editor` case `resizeHandleCursors`.
+
+### 3.22 OCR + rules results shown before the AI answers (requested by the user on 2026-11-12)
+
+Request (user's words): "Upon automatic analysis, while the AI is thinking (which can take a long
+time in local), I would like the OCR results to already show on the screenshot."
+Interpretation and defaults chosen by the orchestrator (not asked):
+
+- "OCR results" = the redaction boxes found by OCR + regex rules (what *OCR + rules only* mode
+  gives). They are added as normal redaction objects (undo macro "OCR + rules (N regions)") as
+  soon as the rules stage is done, while the progress bar keeps running for the AI. Status bar:
+  "N regions found by OCR + rules. Waiting for the AI..." (no timeout, replaced by the final one).
+- Applies to every analysis that runs the AI (Analyze button and auto-analyze). In OCR + rules
+  mode nothing changes (the result is final at that point anyway).
+- When the AI answers, only its own boxes are added (undo macro "AI analysis (N regions)"); an AI
+  box whose padded rectangle lies inside an OCR + rules redaction is skipped. Overlapping AI and
+  rule boxes are no longer merged into one object (coverage is the same). A rule box the user
+  deleted meanwhile is not re-added.
+- Cancel: the OCR + rules boxes already shown stay (status says so; Ctrl+Z removes them). Cancel
+  before they are delivered: nothing is added (as before).
+- AI error (Ollama down, model missing): the boxes already shown stay; an error message replaces
+  the old "Use OCR + rules results / Cancel" question, which is kept only when nothing was shown.
+- Image changed (crop/scale/expand) before the OCR + rules boxes arrive: they are not shown; at the
+  end the usual re-run question appears. If it changed after they were shown, they stay (they
+  follow the image like any object); the AI results are discarded and re-run is offered (a re-run
+  adds the rule boxes again, same as pressing Analyze twice).
+- Contract: `PartialResultCallback` + 5th parameter of `aa::detect` (`src/common/DetectApi.h`),
+  called once before the AI stage; `AnalysisWorker::setPartialHandler`
+  (`src/detect/AnalysisWorker.h`); logic in `AnalysisController::partialReady` / `applyAiBoxes`
+  (`src/editor/analysis/AnalysisController.cpp`); tests `test_analysis` cases `earlyResults*` and
+  `earlyRulesResultsShownBeforeAi`.
 
 ### 3.23 Values wrapped over several lines (decided with the user on 2026-11-12)
 
@@ -591,6 +634,12 @@ Port 1:1, using the Python files as the spec:
   `tools/build.ps1` from the junction path. Remove the junction with
   `cmd /c rmdir C:\Users\LOICS\Dev\aa-redesign` (removes the link only). Never use
   `Remove-Item -Recurse` on it: PowerShell 5.1 would delete the worktree's files through it.
+- Modal dialogs (§3.14): never call `QDialog::exec()` without setting a modality first, and never
+  use the static `QMessageBox::warning/...`, `QFileDialog::get...`, `QColorDialog::getColor`
+  helpers. They are application-modal: Qt then drops all input to every other window, and a
+  capture started meanwhile shows a frozen overlay (only Esc works). Use `src/ui/Dialogs.h`
+  (window-modal, blocks only the dialog's own window) or a non-modal window. Guard test:
+  `test_dialogs` (a click on another window must get through while the dialog is open).
 
 ---
 
@@ -615,7 +664,7 @@ One line per package while it runs. A new session uses this table to resume afte
 | P1-capture-arrows | `docs/briefs/P1-capture-arrows.md` | `worktree-agent-a55bae730a454422b` | `.claude/worktrees/agent-a55bae730a454422b` | **merged** (245ddd6, fd0bccf, review fixes 7cd03bd; merge 55d7946; 17/17 pass, 0 warnings) |
 | P2-editor-precision | `docs/briefs/P2-editor-precision.md` | `worktree-agent-a6129a3cdc077048b` | `.claude/worktrees/agent-a6129a3cdc077048b` | **merged** (190c88e, 2ba5395, review fixes d880fe3; merge e8580e2; test_editor 31 cases pass) |
 | T1-tight-boxes | `docs/briefs/T1-tight-boxes.md` + `docs/briefs/T1-tight-boxes-fixes.md` | `worktree-agent-a03a54f50cf7b5696` | `.claude/worktrees/agent-a03a54f50cf7b5696` | **merged** (rounds: 42342e6, round 2 2d9eeec merged as 9c66b13; 16/16 pass, 0 warnings, PARITY OK; user checked it in the app: "looks good"; merged into `main`) |
-| W1-wrapped-values (orchestrator, no agent) | §3.23 (no brief: orchestrator alone) | `claude/beautiful-ride-1xr6f2` | cloud session (Linux container), no local worktree | **CI build + tests green (run 43214436386: 0 warnings, 18/18); waiting for the user's check in the app** |
+| W1-wrapped-values (orchestrator, no agent) | §3.23 (no brief: orchestrator alone) | `claude/beautiful-ride-1xr6f2` | cloud session (Linux container), no local worktree | **merged into `main`** (CI green on the branch, run 43214436386: 0 warnings, 18/18; user check pending, from `main`) |
 
 Feature branch (orchestrator) for M4–M5: `claude/m4-m5-6bad21`, worktree
 `.claude/worktrees/m4-m5-6bad21`, cut from `claude/ai-screenshot-app-continue-45269f` (`92b9ad4`)
@@ -650,32 +699,67 @@ worktrees/branches are merged and can be removed. Check a running agent: `git lo
 | 2026-11-11 | Precise placement | **Merged into `main`** | P1 capture (Sonnet review: 0 blocking, 7 risks; round 1 7cd03bd: press + arrow starts the drag at once, per-monitor clamping with pure `nudgeOnMonitors` (no landing in layout gaps, drag stays on its start monitor), `SetCursorPos` read-back is the truth, only plain/Shift arrows, OS-cursor snap of events only at fractional DPR; new test `test_nudge`). Merged 55d7946. P2 editor (Sonnet review: 0 blocking, 6 risks; round 1 d880fe3: a real move ends the nudge, nudge cleared on tool/image change, loupe text/rect cached and repaint limited, loupe rendered with `EditorScene::renderClean` (no handles, crop shade skipped while exporting), synthetic move ignored, only plain/Shift arrows, view takes focus on enter with a drawing tool). Merged e8580e2. Full build 0 warnings, 17/17 pass (test_editor 31 cases). Known: both settings apply to editors opened after the change (snapshot, like the other editor defaults). User checked it in the app ("That's good") and asked to merge: `main` fast-forwarded and pushed. |
 | 2026-11-11 | Resize cursors | **Merged into `main`** | New session, worktree `.claude/worktrees/resize-cursor-adaptation-4c438d`, branch `claude/resize-cursor-adaptation-4c438d` (from `main` `735152f`). Done by the orchestrator alone (small change, no agent): §3.21. Build through the junction `C:\Users\LOICS\Dev\aa-cursor` (path length, §9; remove with `cmd /c rmdir C:\Users\LOICS\Dev\aa-cursor`). Commit `a34f1b7`, pushed. `tools/build.ps1 -Test .` 0 warnings, 17/17 pass; new `test_editor` case `resizeHandleCursors` passes. The user asked to merge: `main` fast-forwarded to this branch and pushed; root checkout fast-forwarded; junction removed. |
 | 2026-11-11 | GitHub CI/CD | **Merged into `main`** | New session, worktree `.claude/worktrees/github-ci-cd-workflows-d7c5b9`, branch `claude/github-ci-cd-workflows-d7c5b9` (from `main` `735152f`). User asked for: a build workflow that uploads the exe as an artifact, a test workflow, a CI workflow calling both on every push, a release workflow on tags `v*.*.*`. Added `.github/workflows/{ci,build,test,release}.yml` and composite actions `.github/actions/{setup-build,save-vcpkg-cache}` (described in `docs/BUILD.md` §6). Choices: CI runs on every branch push (tests `needs: build` so they reuse the vcpkg cache the build saved); vcpkg binary cache = `C:cpkg-archives` in the Actions cache, keys end with the run id, saved only when vcpkg added packages, also on failure; build from a junction `C:a` (path length, §9); RapidOCR 3.10.0 models downloaded from ModelScope and checked by SHA-256 (no Python on the runner), so `src/detect/CMakeLists.txt` now takes the default of `AA_RAPIDOCR_MODELS_DIR` from the environment variable of the same name when set; release requires the tagged commit to be on `main`, warns when the tag differs from the CMake project version (0.1.0), runs build + tests, then `gh release create` with `AutoAnonymizer.exe` + `.sha256`. Validated only as YAML locally (no `gh`/actionlint here). The user checked the pipeline on GitHub ("ça fonctionne") and asked to merge: `origin/main` (resize cursors, `79539f6`) merged into the branch, then `main` fast-forwarded and pushed. |
-| 2026-11-12 | Wrapped values | CI green, waiting for the user's check | New cloud session (Linux container, branch `claude/beautiful-ride-1xr6f2` from `main` `63c1b94`). User reported: a Bearer token whose keyword is on the line before is not detected, and long secrets wrapped over several lines get one box per line (the AI sometimes misses a line). Decisions in §3.23 (user: the ids give the range, idea of `end_line_id`; one rectangle for the first line + one for the rest). Orchestrator alone (no agent). New `src/detect/Wrap.cpp` (`WrapLayout`, `extendWrapped`, `findText`, `findAcrossLines`, `wrappedParts`), wrapped paths in `runRules` / `mapModelAnswer`, prompt sentence + optional `end_line_id` in the schema, setting `wrappedValues` (contract `AppSettings`, `DetectOptions`), Settings checkbox, CLI `--no-wrap` (passed by `python/compare_detection.py`), new test `test_wrapped` (20 cases), `test_settings` case `wrappedValuesCheckbox`. Checked in the container with apt Qt 6.4 + GCC (ephemeral, not on the user's machine, so not in `docs/TOOLCHAIN.md`): the portable detect sources + `test_rules`, `test_spans`, `test_prompt`, `test_merge`, `test_detect_mapping`, `test_span_to_box`, `test_wrapped` = 7/7 pass, 0 warnings (`-Wall -Wextra`). Probe on the golden OCR lines of the 4 samples: first version continued the contact card e-mail into the birth date and the terminal token into `jdoe@`; continuation tightened (token-like categories, >= 8 characters, delimiter after the run); now option on = option off on all 4 samples. Not checked here: MSVC build, `test_settings`, `test_tight_boxes`, `test_ocr`, the app (Windows only) -> CI and the user. Pushed as `9d1d528` (CI run 43214436386). Then found that two other sessions work in parallel, not merged into `main` either: `claude/blissful-brahmagupta-hmamac` (OCR + rules results shown before the AI answers; it already uses **§3.22**) and `claude/youthful-wozniak-5f0wb8` (non-modal dialogs). This decision was therefore renumbered **§3.23** (docs + code comments only, commit with `[skip ci]` so the running CI run is not cancelled). A trial merge of this branch with each of them: the code merges cleanly, only `docs/PLAN.md` conflicts (§3 numbering, §10 rows). CI run 43214436386 on `9d1d528` (61 min: the build step rebuilt the vcpkg dependencies): build OK with **0 compiler warnings (MSVC /W4)**, **18/18 tests pass** (incl. `test_wrapped`, `test_settings`, `test_tight_boxes`, `test_ocr`); artifact `AutoAnonymizer` uploaded. The run is marked failed only by the step "Upload the build and test logs" (vcpkg log path outside the checkout), a `main` CI bug already fixed by `d02bb55` on `claude/youthful-wozniak-5f0wb8`: not fixed here to avoid a conflict. |
+| 2026-11-12 | Settings non-modal | **Merged into `main`** (CI green; user check pending, from `main`) | Cloud session (Linux, no local build), branch `claude/youthful-wozniak-5f0wb8` from `main` `63c1b94`. Bug from the user: a capture taken while Settings was open froze the overlay (only Esc worked), because `openSettingsDialog` used `QDialog::exec()` (application-modal: Qt blocks input to every other window). Done by the orchestrator alone (§3.14): contract `SettingsApi.h` now `showSettingsDialog(settings, onAccepted)` (non-modal, single instance, `WA_DeleteOnClose`, closes on `aboutToQuit`); `TrayApp::showSettings` applies hotkeys / autostart in the callback; About box also non-modal (`TrayApp::about_`). New test case `test_settings` `settingsWindowIsNonModalAndSingle`. Verified only by GitHub CI: run 43181075834 on `d02bb55`, build job green (exe artifact `AutoAnonymizer`), test job 17/17 pass (`test_settings` included). |
+| 2026-11-12 | CI log upload fix | **Merged into `main`** (CI green) | The user found why CI run 5 on `main` failed: `actions/upload-artifact` refuses files under different roots (`build/*.log` on `D:` in the checkout, `%VCPKG_ROOT%/buildtrees/**/*.log` on `C:`): "The rootDirectory ... is not a parent directory of the file". `build.yml` and `test.yml` now copy the vcpkg logs into `build/vcpkg-logs/` (step "Collect the vcpkg logs", `continue-on-error`) and upload `build/*.log` + `build/vcpkg-logs/`. Same branch as the Settings fix; the push cancelled CI run 43177581172 (Settings fix only) and started a new one covering both (run 43181075834: "Collect the vcpkg logs" and "Upload the build and test logs" succeed, artifact `test-logs-1`). |
+| 2026-11-12 | All dialogs window-modal | **Merged into `main`** (CI green on the branch; user check pending, from `main`) | User: "fix this before merging to main" (the other dialogs that froze a capture the same way). New `src/ui/Dialogs.{h,cpp}` (window-modal helpers) used by the editor (Scale, Expand + margin color, Save as, save errors), `AnalysisController` boxes (`setWindowModality(Qt::WindowModal)`), `ColorButton` ("Custom color..."), the Settings folder picker and the tray *Open image...* (owned by an invisible `TrayApp::dialogOwner()`, re-entry guard; its read error box is non-modal). New test `test_dialogs` (`tests/ui/`, registered in `tests/CMakeLists.txt`): a click on another window gets through while a helper dialog is open, and a plain `exec()` dialog blocks it (control). Same branch `claude/youthful-wozniak-5f0wb8`; no local build (Linux cloud session). CI run 43200809363 (`872d03b`): build job green (app compiles), test job failed to compile `test_dialogs.cpp(142)`: C2248 `QFileDialog::accept` is protected; fixed by calling it through `QDialog*` (`dc861b5`). CI run 43211282466 (`dc861b5`): build job green (exe artifact `AutoAnonymizer`), test job 18/18 pass incl. `test_dialogs`, 0 compiler warnings. |
+| 2026-11-12 | Early OCR + rules results | **Merged into `main`** (CI green; user check pending, from `main`) | New cloud session (Linux container, no Windows toolchain), branch `claude/blissful-brahmagupta-hmamac` from `main` `63c1b94`. User request + defaults in §3.22. Done by the orchestrator alone (small change, no agent). Compile check in the container: Qt 6.4.2 from apt (`qt6-base-dev`, container only, nothing installed on the user's machine), scratch CMake project building `src/common/*.cpp`, `Redact.cpp`, `Refine.cpp`, `TextHelpers.cpp`, `AnalysisWorker.cpp`, `AnalysisController.cpp` + `test_analysis.cpp` with stubs for `aa::detect` / `setAnalysisHandler`: 0 warnings (`-Wall -Wextra`), `test_analysis` 24/24 pass (6 new cases), 5 runs stable. `src/detect/Detect.cpp` (needs `windows.h`) is compiled only by the Windows CI. CI run 43200841153 on `4e0a3b2`: build 0 warnings, **17/17 tests pass** (`test_analysis` 4.07 s); the run is still marked failed only because the step "Upload the build and test logs" hit the known `rootDirectory ... is not a parent directory` error (logs on drives C: and D:), fixed by commit `d02bb55` on `claude/youthful-wozniak-5f0wb8` (another session), not yet on `main`. Overlap: that branch (commit `872d03b`, "Make every dialog window-modal") also edits `src/editor/analysis/AnalysisController.cpp` (analysis message boxes set to `Qt::WindowModal`): expect a small conflict when the second of the two branches is merged into `main`. Its CI failed on `tests/ui/test_dialogs.cpp(142)`: `QFileDialog::accept` is protected (fix: `static_cast<QDialog*>(dialog)->accept()`); the user was told, not fixed from this session. |
+| 2026-11-12 | Merge dialogs branch into `main` | Pushed, CI pending | User: "Merge to main, I'll test from there, and resolve conflicts if any". `main` had moved (`da36266`, early OCR + rules results, §3.22). `origin/main` merged into `claude/youthful-wozniak-5f0wb8`: `src/editor/analysis/AnalysisController.cpp` merged automatically and keeps both sides (the `Qt::WindowModal` boxes in `messageBoxAsk` / `messageBoxInform` and the early-results code); only `docs/PLAN.md` conflicted (History + Next steps of both branches kept). Then `main` fast-forwarded to the merge commit and pushed: tests now 18 (`test_dialogs` added); the `main` CI run is the first build of the combined code. |
+| 2026-11-12 | Wrapped values | **Merged into `main`** (user check pending, from `main`) | New cloud session (Linux container, branch `claude/beautiful-ride-1xr6f2` from `main` `63c1b94`). User reported: a Bearer token whose keyword is on the line before is not detected, and long secrets wrapped over several lines get one box per line (the AI sometimes misses a line). Decisions in §3.23 (user: the ids give the range, idea of `end_line_id`; one rectangle for the first line + one for the rest). Orchestrator alone (no agent). New `src/detect/Wrap.cpp` (`WrapLayout`, `extendWrapped`, `findText`, `findAcrossLines`, `wrappedParts`), wrapped paths in `runRules` / `mapModelAnswer`, prompt sentence + optional `end_line_id` in the schema, setting `wrappedValues` (contract `AppSettings`, `DetectOptions`), Settings checkbox, CLI `--no-wrap` (passed by `python/compare_detection.py`), new test `test_wrapped` (20 cases), `test_settings` case `wrappedValuesCheckbox`. Checked in the container with apt Qt 6.4 + GCC (ephemeral, not on the user's machine, so not in `docs/TOOLCHAIN.md`): the portable detect sources + `test_rules`, `test_spans`, `test_prompt`, `test_merge`, `test_detect_mapping`, `test_span_to_box`, `test_wrapped` = 7/7 pass, 0 warnings (`-Wall -Wextra`). Probe on the golden OCR lines of the 4 samples: first version continued the contact card e-mail into the birth date and the terminal token into `jdoe@`; continuation tightened (token-like categories, >= 8 characters, delimiter after the run); now option on = option off on all 4 samples. Not checked here: MSVC build, `test_settings`, `test_tight_boxes`, `test_ocr`, the app (Windows only) -> CI and the user. Pushed as `9d1d528` (CI run 43214436386). Then found that two other sessions work in parallel, not merged into `main` either: `claude/blissful-brahmagupta-hmamac` (OCR + rules results shown before the AI answers; it already uses **§3.22**) and `claude/youthful-wozniak-5f0wb8` (non-modal dialogs). This decision was therefore renumbered **§3.23** (docs + code comments only, commit with `[skip ci]` so the running CI run is not cancelled). A trial merge of this branch with each of them: the code merges cleanly, only `docs/PLAN.md` conflicts (§3 numbering, §10 rows). CI run 43214436386 on `9d1d528` (61 min: the build step rebuilt the vcpkg dependencies): build OK with **0 compiler warnings (MSVC /W4)**, **18/18 tests pass** (incl. `test_wrapped`, `test_settings`, `test_tight_boxes`, `test_ocr`); artifact `AutoAnonymizer` uploaded. The run is marked failed only by the step "Upload the build and test logs" (vcpkg log path outside the checkout), a `main` CI bug already fixed by `d02bb55` on `claude/youthful-wozniak-5f0wb8`: not fixed here to avoid a conflict. | User: "Merge to main, I'll test from there". `main` had moved (both branches above merged, `4504849`): `origin/main` merged into `claude/beautiful-ride-1xr6f2`; only `docs/PLAN.md` conflicted (kept §3.22 early results + §3.23 wrapped values, every §10 row, both Next steps blocks); `Detect.cpp` auto-merged (partial-result callback + wrapped options). Re-checked in the container (detect sources + 7 detect tests incl. `test_wrapped`, GCC, 0 warnings), then `main` fast-forwarded to the merge and pushed (CI on `main`: 19 tests expected). |
 | 2026-11-10 | M2 + M1 | Merged | Editor then capture merged into the feature branch before detect (M3 still running; contracts are frozen, so the order does not matter). Sonnet reviews done; fixes applied by the agents (capture 5f21e68: hotkey callback after uninstall, GDI null checks, child-window cap/clipping; editor 6caed9a: base image DPR forced to 1, opaque solid boxes, redaction rect snapped outward without antialiasing, fail-closed pixelate, text committed before image ops, filename sanitizing). Orchestrator fix: `src/app/Autostart.cpp` Run-key path used invalid escapes (now a raw string). Full `ctest`: 5/5 pass, 0 warnings. Not tested yet: UI driven by hand (overlay, drawing, handles, crop Enter/Esc, drop). Review notes left for the manual check: Win/Alt hotkey release side effects, injected PrtSc events are swallowed, overlay Esc focus if SetForegroundWindow fails, mixed-DPI loupe offsets, own windows visible in the frozen grab. |
 | 2026-11-10 | Test harness | Done | vcpkg static qtbase has no `offscreen` platform plugin: QTEST_MAIN tests hung. `aa_add_test` now imports `Qt6::QMinimalIntegrationPlugin` and sets `QT_QPA_PLATFORM=minimal`; guard test `test_gui_platform`. Agent A open points for the manual check: Esc focus on the overlay, mixed-DPI mapping, loupe at monitor edges; TrayApp should delay the grab after a tray-menu click (menu fade may be captured). |
 | 2026-11-10 | M0 | **Done** | Dependencies built (static Qt 6.11.3, OpenCV 4.14.0, Clipper2 2.0.1). App builds; `test_common` passes (7 tests). `AutoAnonymizer.exe` (RelWithDebInfo, no OCR models yet) = 31.7 MB, depends on system DLLs only (`icuuc.dll` is the Windows ICU forwarder in System32), idle RAM 23 MB, runs from an empty folder, single instance works (second launch exits with code 0). Fixes during M0: `tools/build.ps1` (VS dev shell overrides `VCPKG_ROOT`; PS 5.1 native stderr), tests use `QT_QPA_PLATFORM=offscreen` (QTEST_GUILESS_MAIN rejects `-platform`), settings file moved to `%APPDATA%` with INI section `[app]` instead of `general`. Not verified by Claude: clicking the tray menu entries (stub capture/editor). |
 
 ### Next steps
 
-**Wrapped values (§3.23, package W1-wrapped-values): code pushed on `claude/beautiful-ride-1xr6f2`,
-not merged.** Last updated: 2026-11-12. Steps:
+**Wrapped values (§3.23): merged into `main` on 2026-11-12** (user asked to merge and will test
+from `main`). `origin/main` (early OCR + rules results, window-modal dialogs) was merged into
+`claude/beautiful-ride-1xr6f2` first, then `main` was fast-forwarded to that merge and pushed.
+Nothing running locally. Left:
+1. Check the GitHub Actions run of workflow "CI" on `main` for the merge commit: build with 0
+   warnings, 19/19 tests (`test_wrapped`, `test_settings`, `test_analysis`, `test_dialogs`
+   included), log upload step green. The branch alone was green in run 43214436386 (18/18, only
+   the then-unfixed log upload step red). If red: fix on a new branch from `main`.
+2. User check on Windows, from `main` (`git pull`, `powershell -ExecutionPolicy Bypass -File
+   tools/build.ps1 -Test .`, run `build/default/bin/AutoAnonymizer.exe`, or the CI artifact):
+   a screenshot with `Authorization: Bearer` at the end of a line and the token on the next one
+   (OCR + rules only, then with Ollama), and a long token wrapped over 3+ lines: one box on the
+   first line + one box over the other lines; Settings > Detection > "Detect values wrapped over
+   several lines" off = old behaviour. Also `py -3.13 python/compare_detection.py` = PARITY OK
+   (it now passes `--no-wrap`). Bugs found: fix on a new branch from `main`.
 
-1. **Done.** CI run 43214436386 on `9d1d528`: 0 compiler warnings, 18/18 tests pass. Its red mark
-   comes only from the log-upload step (fixed by `d02bb55` on `claude/youthful-wozniak-5f0wb8`;
-   once that branch is in `main`, the CI of this branch is fully green after a merge of `main`).
-2. On the Windows machine: `git fetch origin claude/beautiful-ride-1xr6f2`, check it out in a
-   worktree, `powershell -ExecutionPolicy Bypass -File tools/build.ps1 -Test .` (0 warnings, 18
-   pass), then `py -3.13 python/compare_detection.py` = PARITY OK (it now passes `--no-wrap`).
-3. The user checks in `build/default/bin/AutoAnonymizer.exe` (or the CI artifact
-   `AutoAnonymizer`): a screenshot with `Authorization: Bearer` at the end of a line and the token on
-   the next one (OCR + rules only, then with Ollama), and a long token wrapped over 3+ lines: one
-   box on the first line + one box over the other lines; Settings > Detection > "Detect values
-   wrapped over several lines" off = old behaviour.
-4. If the user agrees: update this section, merge into `main`, push. Two other branches are
-   waiting for `main` too (`claude/blissful-brahmagupta-hmamac`, `claude/youthful-wozniak-5f0wb8`,
-   History row "Wrapped values"): merge them one at a time; the code merges without conflicts,
-   `docs/PLAN.md` needs a hand merge (keep §3.22 = early OCR + rules results, §3.23 = wrapped
-   values; keep every §10 row). Build and `ctest` after each merge (`tools/build.ps1 -Test .`).
+**Settings window non-modal + all dialogs window-modal (§3.14) + CI log upload fix: merged
+into `main` on 2026-11-12** (user asked to merge and will test from `main`). `origin/main`
+(early OCR + rules results) was merged into `claude/youthful-wozniak-5f0wb8` first, then `main`
+was fast-forwarded to that merge commit and pushed. Written in Linux cloud sessions: nothing was
+built locally; GitHub CI is the only build. Left:
+1. Check the GitHub Actions run of workflow "CI" on `main` for the merge commit: build job green,
+   test job 18/18 pass (`test_dialogs`, `test_settings`, `test_analysis` included), log upload
+   step green. The branch alone was green in run 43211282466 (`dc861b5`). If red: fix on a new
+   branch from `main`.
+2. User check on Windows, from `main` (`git pull` in the root checkout, then
+   `powershell -ExecutionPolicy Bypass -File tools/build.ps1 -Test .`, run
+   `build/default/bin/AutoAnonymizer.exe`, or the CI artifact `AutoAnonymizer`). For each of:
+   Settings, About, editor Scale image..., Expand canvas... (and its margin color), Save as...,
+   a color button's "Custom color...", Settings > Output > Browse..., tray Open image...: leave it
+   open, press PrintScreen, select a region: the overlay works and a new editor opens. The editor
+   that owns the dialog stays blocked until the dialog closes; tray Open image... opens on the
+   screen under the cursor. Bugs found: fix on a new branch from `main`.
+
+**Early OCR + rules results (§3.22): merged into `main` on 2026-11-12** (user asked to merge and
+will test from `main`; `main` fast-forwarded to `claude/blissful-brahmagupta-hmamac` and pushed,
+which starts workflow "CI" on `main`). Nothing running locally. Left:
+1. Done: CI build + 17/17 tests green (only the log upload step failed, see History).
+2. User check on Windows, from `main`: `git pull` in the root checkout, then
+   `powershell -ExecutionPolicy Bypass -File tools/build.ps1 -Test .` (0 warnings, 18/18 pass since the dialog merge),
+   run `build/default/bin/AutoAnonymizer.exe`, capture `samples/contact_card.png` with
+   auto-analyze on (Ollama mode): the rule boxes must appear while the progress bar still says
+   "Asking ... / Thinking...", then the AI boxes; Ctrl+Z twice removes AI then rules boxes;
+   Cancel during the AI keeps the rule boxes; with Ollama stopped an error message appears and the
+   rule boxes stay.
+   Bugs found: fix on a new branch from `main`.
+3. Done: the dialog branch `claude/youthful-wozniak-5f0wb8` was merged with `main` on
+   2026-11-12 (`AnalysisController.cpp` kept both sides, see History); its CI covers
+   `test_analysis`.
 
 **GitHub CI/CD (`docs/BUILD.md` §6): merged into `main` on 2026-11-11.** The user checked the CI run on GitHub
 (green). Every push now runs workflow "CI" (build + tests; artifact `AutoAnonymizer`). Nothing running locally. Left:

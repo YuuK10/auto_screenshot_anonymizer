@@ -75,12 +75,15 @@ struct FakeDetect {
     QSemaphore release;
     bool block = false;
     Detection result;
+    bool emitPartial = false;  // deliver `partialResult` before blocking (OCR + rules stage done)
+    Detection partialResult;
 
     DetectFunction fn() {
         return [this](const QImage&, const DetectOptions&, const CancelToken& token,
-                      const ProgressCallback& progress) {
+                      const ProgressCallback& progress, const PartialResultCallback& partial) {
             ++calls;
             if (progress) progress(DetectStage::Ocr, QStringLiteral("Reading text (OCR)..."));
+            if (emitPartial && partial) partial(partialResult);
             if (block) {
                 while (!release.tryAcquire(1, 10)) {
                     if (token.isCancelled()) {
@@ -157,28 +160,47 @@ private slots:
     void cancellingTextNotOverwritten();
     void shutdownAllStopsRunningThreads();
     void tightPaddingStopsBeforeOtherText();
+    void earlyRulesResultsShownBeforeAi();
+    void earlyResultsAiBoxUnderRuleBoxNotAddedTwice();
+    void earlyResultsCancelKeepsThem();
+    void earlyResultsThenAiErrorOnlyInforms();
+    void earlyResultsSkippedWhenImageChanged();
+    void earlyResultsIgnoredAfterCancel();
 };
 
 void TestAnalysis::workerRunsOffGuiThreadAndReportsOnGuiThread() {
     QThread* gui = QThread::currentThread();
     std::atomic<QThread*> detectThread{nullptr};
-    AnalysisWorker worker([&](const QImage&, const DetectOptions&, const CancelToken&, const ProgressCallback& p) {
+    AnalysisWorker worker([&](const QImage&, const DetectOptions&, const CancelToken&, const ProgressCallback& p,
+                              const PartialResultCallback& partial) {
         detectThread = QThread::currentThread();
         p(DetectStage::Rules, QStringLiteral("rules"));
         Detection d;
         d.boxes << makeBox(1, 1, 5, 5);
+        partial(d);
+        d.boxes << makeBox(20, 1, 25, 5);
         return d;
     });
     QThread* progressThread = nullptr;
     QThread* finishedThread = nullptr;
     int finishedCount = 0;
     quint64 gotGeneration = 0;
+    QThread* partialThread = nullptr;
+    int partialCount = 0;
+    quint64 partialGeneration = 0;
     worker.setProgressHandler([&](DetectStage, const QString&) { progressThread = QThread::currentThread(); });
+    worker.setPartialHandler([&](const Detection& d, quint64 g) {
+        partialThread = QThread::currentThread();
+        ++partialCount;
+        partialGeneration = g;
+        QCOMPARE(d.boxes.size(), 1);
+        QCOMPARE(finishedCount, 0);  // partial result always before the final one
+    });
     worker.setFinishedHandler([&](const Detection& d, quint64 g) {
         finishedThread = QThread::currentThread();
         ++finishedCount;
         gotGeneration = g;
-        QCOMPARE(d.boxes.size(), 1);
+        QCOMPARE(d.boxes.size(), 2);
     });
     QImage img(10, 10, QImage::Format_ARGB32);
     img.fill(Qt::black);
@@ -188,6 +210,9 @@ void TestAnalysis::workerRunsOffGuiThreadAndReportsOnGuiThread() {
     QCOMPARE(progressThread, gui);
     QCOMPARE(finishedThread, gui);
     QCOMPARE(gotGeneration, quint64(42));
+    QCOMPARE(partialCount, 1);
+    QCOMPARE(partialThread, gui);
+    QCOMPARE(partialGeneration, quint64(42));
     QVERIFY(!worker.isRunning());
 }
 
@@ -463,6 +488,131 @@ void TestAnalysis::tightPaddingStopsBeforeOtherText() {
         h.handler.closing(&doc);
     }
     g_tightBoxes = true;
+}
+
+// OCR + rules results while the AI runs (docs/PLAN.md §3.22).
+void TestAnalysis::earlyRulesResultsShownBeforeAi() {
+    Harness h;
+    h.detect.block = true;
+    h.detect.emitPartial = true;
+    h.detect.partialResult.boxes << makeBox(10, 10, 50, 20);
+    Box ai = makeBox(100, 40, 150, 60, QStringLiteral("ip"));
+    ai.source = QStringLiteral("ai");
+    h.detect.result.boxes << makeBox(10, 10, 50, 20) << ai;
+    auto log = std::make_shared<DocLog>();
+    FakeDocument doc(log);
+    h.handler.start(&doc);
+
+    // The rule box appears while the AI stage is still running.
+    QTRY_COMPARE(log->adds.size(), 1);
+    QVERIFY(log->progressRunning);
+    QCOMPARE(log->adds[0].undoText, QStringLiteral("OCR + rules (1 regions)"));
+    QCOMPARE(log->adds[0].specs.size(), 1);
+    QCOMPARE(log->adds[0].specs[0].rect, QRect(QPoint(6, 6), QPoint(53, 23)));
+    QCOMPARE(log->statuses.last(), QStringLiteral("1 region found by OCR + rules. Waiting for the AI..."));
+
+    // The AI answer adds only its own box, in a second undo step.
+    h.detect.release.release();
+    QTRY_VERIFY(!log->progressRunning);
+    settle();
+    QCOMPARE(log->adds.size(), 2);
+    QCOMPARE(log->adds[1].undoText, QStringLiteral("AI analysis (1 regions)"));
+    QCOMPARE(log->adds[1].specs.size(), 1);
+    QCOMPARE(log->adds[1].specs[0].source, QStringLiteral("ai"));
+    QCOMPARE(log->adds[1].specs[0].rect, QRect(QPoint(96, 36), QPoint(153, 63)));
+    QCOMPARE(log->statuses.last(), QStringLiteral("The AI found 1 more region (2 in total)"));
+    QCOMPARE(h.askCount, 0);
+    h.handler.closing(&doc);
+}
+
+void TestAnalysis::earlyResultsAiBoxUnderRuleBoxNotAddedTwice() {
+    Harness h;
+    h.detect.emitPartial = true;
+    h.detect.partialResult.boxes << makeBox(10, 10, 50, 20);
+    Box ai = makeBox(20, 12, 40, 18);  // same value, found again by the AI
+    ai.source = QStringLiteral("ai");
+    h.detect.result.boxes << makeBox(10, 10, 50, 20) << ai;
+    auto log = std::make_shared<DocLog>();
+    FakeDocument doc(log);
+    h.handler.start(&doc);
+    QTRY_VERIFY(!log->progressRunning);
+    settle();
+    QCOMPARE(log->adds.size(), 1);
+    QCOMPARE(log->statuses.last(), QStringLiteral("The AI found nothing more (1 regions from OCR + rules)"));
+    h.handler.closing(&doc);
+}
+
+void TestAnalysis::earlyResultsCancelKeepsThem() {
+    Harness h;
+    h.detect.block = true;
+    h.detect.emitPartial = true;
+    h.detect.partialResult.boxes << makeBox(10, 10, 50, 20);
+    h.detect.result.boxes << makeBox(10, 10, 50, 20) << makeBox(100, 40, 150, 60);
+    auto log = std::make_shared<DocLog>();
+    FakeDocument doc(log);
+    h.handler.start(&doc);
+    QTRY_COMPARE(log->adds.size(), 1);
+    h.handler.cancel(&doc);
+    QTRY_VERIFY(!log->progressRunning);
+    settle();
+    QCOMPARE(log->adds.size(), 1);
+    QCOMPARE(log->statuses.last(), QStringLiteral("Analysis cancelled. The 1 OCR + rules regions were kept."));
+    h.handler.closing(&doc);
+}
+
+void TestAnalysis::earlyResultsThenAiErrorOnlyInforms() {
+    Harness h;
+    h.detect.emitPartial = true;
+    h.detect.partialResult.boxes << makeBox(10, 10, 50, 20);
+    h.detect.result.boxes << makeBox(10, 10, 50, 20);
+    h.detect.result.error = QStringLiteral("Ollama is not reachable at http://localhost:11434.");
+    auto log = std::make_shared<DocLog>();
+    FakeDocument doc(log);
+    h.handler.start(&doc);
+    QTRY_COMPARE(h.informCount, 1);
+    settle();
+    QCOMPARE(h.askCount, 0);  // no fallback question: the rule boxes are already there
+    QCOMPARE(log->adds.size(), 1);
+    QCOMPARE(log->adds[0].undoText, QStringLiteral("OCR + rules (1 regions)"));
+    QVERIFY(!log->progressRunning);
+    h.handler.closing(&doc);
+}
+
+void TestAnalysis::earlyResultsSkippedWhenImageChanged() {
+    Harness h;
+    h.detect.block = true;
+    h.detect.emitPartial = true;
+    h.detect.partialResult.boxes << makeBox(10, 10, 50, 20);
+    h.detect.result.boxes << makeBox(10, 10, 50, 20);
+    h.askAnswer = false;
+    auto log = std::make_shared<DocLog>();
+    FakeDocument doc(log);
+    h.handler.start(&doc);
+    doc.generation = 2;  // cropped before the partial result arrives
+    settle();
+    QCOMPARE(log->adds.size(), 0);
+    h.detect.release.release();
+    QTRY_COMPARE(h.askCount, 1);
+    settle();
+    QCOMPARE(h.lastAskText, QStringLiteral("The image changed during the analysis. Run it again?"));
+    QCOMPARE(log->adds.size(), 0);
+    h.handler.closing(&doc);
+}
+
+void TestAnalysis::earlyResultsIgnoredAfterCancel() {
+    Harness h;
+    h.detect.block = true;
+    h.detect.emitPartial = true;
+    h.detect.partialResult.boxes << makeBox(10, 10, 50, 20);
+    auto log = std::make_shared<DocLog>();
+    FakeDocument doc(log);
+    h.handler.start(&doc);
+    h.handler.cancel(&doc);  // before the queued partial result is delivered
+    QTRY_VERIFY(!log->progressRunning);
+    settle();
+    QCOMPARE(log->adds.size(), 0);
+    QCOMPARE(log->statuses.last(), QStringLiteral("Analysis cancelled."));
+    h.handler.closing(&doc);
 }
 
 QTEST_MAIN(TestAnalysis)

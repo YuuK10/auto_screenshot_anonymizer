@@ -80,13 +80,20 @@ The analysis runs in the background with a progress bar; you can keep editing or
    codes.
 
 Every result becomes a normal redaction object (dashed tinted outline in the editor, tooltip with
-category, masked text and reason). Undo removes all of them at once; you can also delete, move or
-resize them one by one.
+category, masked text and reason). You can delete, move or resize them one by one.
+
+In *Ollama* mode the OCR + rules results appear on the image **as soon as the rules have run**,
+while the AI is still thinking (the status bar says "N regions found by OCR + rules. Waiting for
+the AI..."). You can already copy or save the image. When the AI answers, only the regions it
+found on top of those are added. Undo removes them in two steps: first the AI regions, then the
+OCR + rules regions.
 
 - If you crop, scale or expand the image during the analysis, the results are discarded and the
-  app offers to run it again.
-- If Ollama is not running or the model is missing, a message offers **Use OCR + rules
-  results** (adds what OCR and the rules found) or **Cancel**.
+  app offers to run it again (OCR + rules regions already shown stay, and move with the image).
+- **Cancel** stops the AI; OCR + rules regions already shown stay (Ctrl+Z removes them).
+- If Ollama is not running or the model is missing, a message shows the error; the OCR + rules
+  regions already on the image stay. (If the OCR + rules results could not be shown first, the
+  message offers **Use OCR + rules results** or **Cancel**.)
 - Always check the result: OCR or the AI can miss data.
 
 The first analysis after start can take a few seconds longer while the OCR models load; they are

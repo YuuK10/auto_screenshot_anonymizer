@@ -5,9 +5,14 @@
 
 #include <QIcon>
 #include <QObject>
+#include <QPointer>
+
+#include <memory>
 
 class QSystemTrayIcon;
 class QMenu;
+class QMessageBox;
+class QWidget;
 
 namespace aa {
 
@@ -35,10 +40,14 @@ public slots:
 private:
     void applyHotkeys();
     void onCaptured(const QImage& image);
+    QWidget* dialogOwner();  // invisible owner of tray-level window-modal dialogs
 
     AppSettings settings_;
     QSystemTrayIcon* tray_ = nullptr;
     QMenu* menu_ = nullptr;
+    QPointer<QMessageBox> about_;  // non-modal About box, at most one
+    std::unique_ptr<QWidget> dialogOwner_;
+    bool openingImage_ = false;
 };
 
 // Programmatic app icon (no binary asset needed).
