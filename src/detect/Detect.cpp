@@ -17,7 +17,7 @@ namespace aa {
 using namespace detail;
 
 Detection detect(const QImage& image, const DetectOptions& options, const CancelToken& cancel,
-                 const ProgressCallback& progress) {
+                 const ProgressCallback& progress, const PartialResultCallback& partial) {
     Detection d;
     const int W = image.width(), H = image.height();
     auto report = [&](DetectStage stage, const QString& msg) {
@@ -72,6 +72,15 @@ Detection detect(const QImage& image, const DetectOptions& options, const Cancel
         if (cancel.isCancelled()) {
             d.cancelled = true;
             return finish();
+        }
+        // Show the OCR + rules results while the model works (docs/PLAN.md §3.22). Same
+        // normalization and category filter as finish(), which keeps these boxes first.
+        if (partial && options.useOcr) {
+            Detection p;
+            p.lines = d.lines;
+            p.warnings = d.warnings;
+            p.boxes = filterByCategories(normalizeBoxes(boxes), options.enabledCategories);
+            partial(p);
         }
         OllamaRequest req;
         req.host = options.host;

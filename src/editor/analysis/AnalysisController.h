@@ -1,6 +1,8 @@
 #pragma once
 // Analysis integration (M4, agent D): implements the editor's AnalysisHandler on top of the
 // detection pipeline. See docs/PLAN.md §3.11, §3.12 and §7 M4.
+// OCR + rules results are added as soon as the pipeline delivers them, before the AI answers;
+// the AI boxes follow in a second undo macro (docs/PLAN.md §3.22).
 //
 // The app calls installAnalysisHandler() once at startup, after the QApplication is created.
 

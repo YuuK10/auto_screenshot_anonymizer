@@ -22,7 +22,7 @@ namespace aa {
 
 // Same signature as aa::detect(); the seam used by the tests to inject a fake pipeline.
 using DetectFunction = std::function<Detection(const QImage&, const DetectOptions&, const CancelToken&,
-                                               const ProgressCallback&)>;
+                                               const ProgressCallback&, const PartialResultCallback&)>;
 
 namespace detail {
 class DetectThread;
@@ -33,6 +33,9 @@ public:
     // Called on the GUI thread.
     using ProgressHandler = std::function<void(DetectStage stage, const QString& message)>;
     using FinishedHandler = std::function<void(const Detection& result, quint64 generation)>;
+    // OCR + rules results delivered before the AI stage (aa::PartialResultCallback). Always
+    // called before the finished handler of the same run, never after it.
+    using PartialHandler = std::function<void(const Detection& partial, quint64 generation)>;
 
     // `detectFn` empty = aa::detect.
     explicit AnalysisWorker(DetectFunction detectFn = {}, QObject* parent = nullptr);
@@ -43,6 +46,7 @@ public:
 
     void setProgressHandler(ProgressHandler handler) { onProgress_ = std::move(handler); }
     void setFinishedHandler(FinishedHandler handler) { onFinished_ = std::move(handler); }
+    void setPartialHandler(PartialHandler handler) { onPartial_ = std::move(handler); }
 
     // Starts an analysis of `image` (a snapshot taken at `generation`). Returns false and does
     // nothing when an analysis is already running.
@@ -64,6 +68,7 @@ private:
     DetectFunction detect_;
     ProgressHandler onProgress_;
     FinishedHandler onFinished_;
+    PartialHandler onPartial_;
     QPointer<detail::DetectThread> thread_;
     CancelToken token_;
 };
