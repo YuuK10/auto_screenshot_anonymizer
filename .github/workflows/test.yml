@@ -25,6 +25,24 @@ jobs:
         shell: powershell
         run: powershell -NoProfile -ExecutionPolicy Bypass -File tools\build.ps1 -Test .
 
+      # upload-artifact needs one root folder for all files: the vcpkg logs (C:) are copied
+      # next to the build logs in the checkout (D:) first.
+      - name: Collect the vcpkg logs
+        if: always()
+        continue-on-error: true  # diagnostics only, never fails the job
+        shell: pwsh
+        run: |
+          if (-not $env:VCPKG_ROOT) { exit 0 }
+          $src = Join-Path $env:VCPKG_ROOT 'buildtrees'
+          if (-not (Test-Path $src)) { exit 0 }
+          $src = (Resolve-Path $src).Path
+          $dst = Join-Path $env:GITHUB_WORKSPACE 'build/vcpkg-logs'
+          Get-ChildItem $src -Recurse -File -Filter *.log | ForEach-Object {
+            $target = Join-Path $dst $_.FullName.Substring($src.Length).TrimStart('\', '/')
+            New-Item -ItemType Directory -Force -Path (Split-Path $target) | Out-Null
+            Copy-Item -LiteralPath $_.FullName -Destination $target
+          }
+
       - name: Upload the build and test logs
         if: always()
         uses: actions/upload-artifact@v7
@@ -32,7 +50,7 @@ jobs:
           name: test-logs-${{ github.run_attempt }}
           path: |
             build/*.log
-            ${{ env.VCPKG_ROOT }}/buildtrees/**/*.log
+            build/vcpkg-logs/
           if-no-files-found: ignore
           retention-days: 7
 
