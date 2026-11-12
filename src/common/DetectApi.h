@@ -65,10 +65,18 @@ enum class DetectStage { Ocr, Rules, Ai, Done };
 // Called from the worker thread. `message` is a short human-readable status line.
 using ProgressCallback = std::function<void(DetectStage stage, const QString& message)>;
 
+// Called from the worker thread, at most once per run, when the OCR + rules stage is done and
+// the AI stage is about to start (only when options.useAi and the OCR ran), so the caller can
+// show those results while the model is still working. `partial` has the OCR lines and the
+// rule boxes found so far, in the same form as the final Detection::boxes (normalized,
+// filtered by category, not padded, not merged). The final Detection still contains these
+// boxes, in the same order, followed by the AI boxes. Added 2026-11-12 (docs/PLAN.md §3.22).
+using PartialResultCallback = std::function<void(const Detection& partial)>;
+
 // Runs the full pipeline. Blocking: call it from a worker thread.
 // Checks `cancel` between stages and aborts the HTTP request when cancelled.
 Detection detect(const QImage& image, const DetectOptions& options, const CancelToken& cancel,
-                 const ProgressCallback& progress = {});
+                 const ProgressCallback& progress = {}, const PartialResultCallback& partial = {});
 
 // Loads ONNX Runtime and the OCR sessions (thread-safe, idempotent). Call it once from a
 // background thread at app start so the first analysis does not pay the model load time.

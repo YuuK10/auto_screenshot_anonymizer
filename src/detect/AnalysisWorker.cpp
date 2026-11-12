@@ -2,9 +2,12 @@
 
 #include <QCoreApplication>
 #include <QDeadlineTimer>
+#include <QMutex>
+#include <QMutexLocker>
 #include <QThread>
 
 #include <exception>
+#include <utility>
 #include <unordered_set>
 
 namespace aa {
@@ -38,16 +41,31 @@ public:
     const Detection& result() const { return result_; }
     quint64 generation() const { return generation_; }
 
+    // Partial result stored by run() just before partialReady() is emitted.
+    Detection takePartial() {
+        QMutexLocker lock(&partialMutex_);
+        return std::exchange(partial_, Detection{});
+    }
+
 signals:
     void progressed(int stage, const QString& message);
+    void partialReady();
 
 protected:
     void run() override {
         const ProgressCallback progress = [this](DetectStage stage, const QString& message) {
             emit progressed(static_cast<int>(stage), message);
         };
+        // Passed through a member (not a signal argument) so Detection needs no metatype.
+        const PartialResultCallback partial = [this](const Detection& p) {
+            {
+                QMutexLocker lock(&partialMutex_);
+                partial_ = p;
+            }
+            emit partialReady();
+        };
         try {
-            result_ = fn_(image_, options_, token_, progress);
+            result_ = fn_(image_, options_, token_, progress, partial);
         } catch (const std::exception& e) {
             result_ = Detection{};
             result_.error = QStringLiteral("Analysis failed: %1").arg(QString::fromLocal8Bit(e.what()));
@@ -68,6 +86,8 @@ private:
     DetectOptions options_;
     CancelToken token_;
     Detection result_;
+    QMutex partialMutex_;
+    Detection partial_;
 };
 
 }  // namespace detail
@@ -76,7 +96,9 @@ AnalysisWorker::AnalysisWorker(DetectFunction detectFn, QObject* parent)
     : QObject(parent), detect_(std::move(detectFn)) {
     if (!detect_) {
         detect_ = [](const QImage& image, const DetectOptions& options, const CancelToken& cancel,
-                     const ProgressCallback& progress) { return detect(image, options, cancel, progress); };
+                     const ProgressCallback& progress, const PartialResultCallback& partial) {
+            return detect(image, options, cancel, progress, partial);
+        };
     }
 }
 
@@ -108,6 +130,10 @@ bool AnalysisWorker::start(const QImage& image, quint64 generation, const Detect
     // Context object = this: the connections are removed automatically if the worker dies first.
     connect(t, &detail::DetectThread::progressed, this, [this](int stage, const QString& message) {
         if (onProgress_) onProgress_(static_cast<DetectStage>(stage), message);
+    });
+    connect(t, &detail::DetectThread::partialReady, this, [this, t] {
+        const Detection partial = t->takePartial();
+        if (thread_ == t && onPartial_) onPartial_(partial, t->generation());
     });
     connect(t, &QThread::finished, this, [this, t] { threadFinished(t); });
     t->start();

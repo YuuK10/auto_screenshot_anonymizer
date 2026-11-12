@@ -88,12 +88,17 @@ public:
                 if (!session || session->closed || session->cancelling) return;
                 session->doc->setAnalysisProgress(true, -1, message);
             });
+            s.worker->setPartialHandler([this, weak](const Detection& partial, quint64 generation) {
+                if (const auto session = weak.lock(); session && !session->closed)
+                    partialReady(session, partial, generation);
+            });
             s.worker->setFinishedHandler([this, weak](const Detection& result, quint64 generation) {
                 if (const auto session = weak.lock(); session && !session->closed)
                     finished(session, result, generation);
             });
         }
         s.cancelling = false;
+        s.early = EarlyResults{};
         doc->setAnalysisProgress(true, -1, QStringLiteral("Analyzing..."));
         s.worker->start(image, doc->baseGeneration(), detectOptionsFrom(s.settings));
     }
@@ -118,6 +123,13 @@ public:
     }
 
 private:
+    // OCR + rules results shown before the AI answered (docs/PLAN.md §3.22).
+    struct EarlyResults {
+        bool shown = false;       // the partial result was applied to the document
+        QVector<Box> rawBoxes;    // its raw boxes (they come back again in the final result)
+        QVector<QRect> rects;     // rectangles of the redactions added for them
+    };
+
     struct Session {
         IEditorDocument* doc = nullptr;  // never used once `closed` is set
         AnalysisWorker* worker = nullptr;
@@ -126,6 +138,7 @@ private:
         AppSettings settings;  // settings of the last started run
         QSize imageSize;       // size of the last snapshot
         QImage image;          // the last snapshot (tight padding stops before other text)
+        EarlyResults early;    // OCR + rules results already added during the current run
     };
 
     static void dropSession(Session& s) {
@@ -144,8 +157,25 @@ private:
         IEditorDocument* doc = session->doc;
         doc->setAnalysisProgress(false, 0, QString());
 
+        const EarlyResults& early = session->early;
+        const int earlyCount = static_cast<int>(early.rects.size());
         if (result.cancelled) {
-            doc->showStatus(QStringLiteral("Analysis cancelled."));
+            doc->showStatus(earlyCount > 0 ? QStringLiteral("Analysis cancelled. The %1 OCR + rules regions were kept.")
+                                                 .arg(earlyCount)
+                                           : QStringLiteral("Analysis cancelled."));
+            return;
+        }
+        if (!result.error.isEmpty() && early.shown) {
+            // The OCR + rules results are already on the image: no fallback question, only
+            // the AI error.
+            const QString kept =
+                earlyCount > 0
+                    ? QStringLiteral("The %1 OCR + rules regions stay on the image (Ctrl+Z removes them).").arg(earlyCount)
+                    : QStringLiteral("OCR + rules found nothing.");
+            doc->showStatus(QStringLiteral("AI analysis failed: %1").arg(result.error), 15000);
+            const QPointer<QWidget> window = doc->window();
+            deps_.inform(window, QStringLiteral("AI analysis failed"),
+                         QStringLiteral("%1\n\n%2").arg(result.error, kept));
             return;
         }
         if (!result.error.isEmpty() && result.boxes.isEmpty()) {
@@ -190,13 +220,36 @@ private:
             return;
         }
 
-        const AppSettings& st = session->settings;
+        const EarlyResults& early = session->early;
+        if (early.shown) {
+            applyAiBoxes(session, boxes, warnings);
+            return;
+        }
+        const QVector<RedactionSpec> specs = toSpecs(*session, boxes);
+
+        QString message;
+        if (specs.isEmpty()) {
+            message = QStringLiteral("No sensitive information detected");
+        } else {
+            const int n = static_cast<int>(specs.size());
+            doc->addRedactions(specs, QStringLiteral("AI analysis (%1 regions)").arg(n));
+            message = n == 1 ? QStringLiteral("1 sensitive region found")
+                             : QStringLiteral("%1 sensitive regions found").arg(n);
+        }
+        if (!warnings.isEmpty()) message += QStringLiteral(" (warning: %1)").arg(warnings.join(QStringLiteral("; ")));
+        doc->showStatus(message, warnings.isEmpty() ? 5000 : 10000);
+    }
+
+    // Padded + merged redaction specs for `boxes` (only the enabled ones), with the style of the
+    // run's settings.
+    static QVector<RedactionSpec> toSpecs(const Session& session, const QVector<Box>& boxes) {
+        const AppSettings& st = session.settings;
         QVector<Box> enabled;
         for (const Box& b : boxes)
             if (b.enabled) enabled << b;
         const QVector<Box> merged =
-            st.tightBoxes ? finalizeBoxes(enabled, st.padding, session->image)
-                          : finalizeBoxes(enabled, st.padding, session->imageSize.width(), session->imageSize.height());
+            st.tightBoxes ? finalizeBoxes(enabled, st.padding, session.image)
+                          : finalizeBoxes(enabled, st.padding, session.imageSize.width(), session.imageSize.height());
 
         QVector<RedactionSpec> specs;
         for (const Box& b : merged) {
@@ -213,15 +266,66 @@ private:
             spec.reason = b.reason;
             specs << spec;
         }
+        return specs;
+    }
 
+    static bool sameBox(const Box& a, const Box& b) {
+        return a.x0 == b.x0 && a.y0 == b.y0 && a.x1 == b.x1 && a.y1 == b.y1 && a.category == b.category &&
+               a.text == b.text && a.source == b.source;
+    }
+
+    // OCR + rules results of the running analysis, shown before the AI answers (§3.22). They
+    // become normal redaction objects in their own undo macro; the AI boxes follow later.
+    void partialReady(const std::shared_ptr<Session>& session, const Detection& partial, quint64 generation) {
+        Session& s = *session;
+        if (s.cancelling || s.early.shown) return;
+        IEditorDocument* doc = s.doc;
+        // Outdated snapshot: show nothing now; the final result asks to re-run as before.
+        if (doc->baseGeneration() != generation) return;
+
+        const QVector<RedactionSpec> specs = toSpecs(s, partial.boxes);
+        s.early.shown = true;
+        s.early.rawBoxes = partial.boxes;
+        for (const RedactionSpec& spec : specs) s.early.rects << spec.rect;
+        const int n = static_cast<int>(specs.size());
+        if (n > 0) doc->addRedactions(specs, QStringLiteral("OCR + rules (%1 regions)").arg(n));
+        // Stays until the final status replaces it (the AI can take minutes).
+        doc->showStatus(n == 0   ? QStringLiteral("OCR + rules found nothing. Waiting for the AI...")
+                        : n == 1 ? QStringLiteral("1 region found by OCR + rules. Waiting for the AI...")
+                                 : QStringLiteral("%1 regions found by OCR + rules. Waiting for the AI...").arg(n),
+                        0);
+    }
+
+    // Final result of a run whose OCR + rules boxes were already added: adds only what the AI
+    // found on top of them, in a second undo macro.
+    void applyAiBoxes(const std::shared_ptr<Session>& session, const QVector<Box>& boxes, const QStringList& warnings) {
+        IEditorDocument* doc = session->doc;
+        const EarlyResults& early = session->early;
+        // Drop the boxes that were already shown (the final result repeats them first).
+        QVector<Box> remaining = boxes;
+        for (const Box& e : early.rawBoxes) {
+            const auto it = std::find_if(remaining.begin(), remaining.end(), [&](const Box& b) { return sameBox(b, e); });
+            if (it != remaining.end()) remaining.erase(it);
+        }
+        // An AI box already covered by an OCR + rules redaction adds nothing.
+        QVector<RedactionSpec> specs;
+        for (const RedactionSpec& spec : toSpecs(*session, remaining)) {
+            const bool covered = std::any_of(early.rects.begin(), early.rects.end(),
+                                             [&](const QRect& r) { return r.contains(spec.rect); });
+            if (!covered) specs << spec;
+        }
+
+        const int earlyCount = static_cast<int>(early.rects.size());
+        const int n = static_cast<int>(specs.size());
         QString message;
-        if (specs.isEmpty()) {
-            message = QStringLiteral("No sensitive information detected");
-        } else {
-            const int n = static_cast<int>(specs.size());
+        if (n > 0) {
             doc->addRedactions(specs, QStringLiteral("AI analysis (%1 regions)").arg(n));
-            message = n == 1 ? QStringLiteral("1 sensitive region found")
-                             : QStringLiteral("%1 sensitive regions found").arg(n);
+            message = n == 1 ? QStringLiteral("The AI found 1 more region (%1 in total)").arg(earlyCount + n)
+                             : QStringLiteral("The AI found %1 more regions (%2 in total)").arg(n).arg(earlyCount + n);
+        } else if (earlyCount > 0) {
+            message = QStringLiteral("The AI found nothing more (%1 regions from OCR + rules)").arg(earlyCount);
+        } else {
+            message = QStringLiteral("No sensitive information detected");
         }
         if (!warnings.isEmpty()) message += QStringLiteral(" (warning: %1)").arg(warnings.join(QStringLiteral("; ")));
         doc->showStatus(message, warnings.isEmpty() ? 5000 : 10000);
