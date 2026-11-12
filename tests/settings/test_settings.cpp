@@ -1,13 +1,18 @@
 // Settings module tests: dialog round-trip, validation, file name preview, hotkey field.
 #include "HotkeyEdit.h"
+#include "SettingsApi.h"
 #include "SettingsDialog.h"
 
 #include <QApplication>
 #include <QCheckBox>
+#include <QFile>
 #include <QLabel>
 #include <QLineEdit>
+#include <QPointer>
+#include <QScopeGuard>
 #include <QSpinBox>
 #include <QTableWidget>
+#include <QTemporaryDir>
 #include <QTest>
 
 using namespace aa;
@@ -320,6 +325,58 @@ private slots:
         QCOMPARE(edit.sequence(), QStringLiteral("Shift+F9"));
         edit.setSequence(QStringLiteral("Print"));
         QCOMPARE(edit.text(), QStringLiteral("Print"));
+    }
+
+    void settingsWindowIsNonModalAndSingle() {
+        // An application-modal settings window blocked the capture overlay and the editors
+        // (bug reported 2026-11-12, docs/PLAN.md section 3.14).
+        QTemporaryDir appData;
+        QVERIFY(appData.isValid());
+        const QByteArray oldAppData = qgetenv("APPDATA");
+        qputenv("APPDATA", QFile::encodeName(appData.path()));
+        const auto restore = qScopeGuard([&] { qputenv("APPDATA", oldAppData); });
+
+        const auto visibleDialogs = [] {
+            QList<SettingsDialog*> list;
+            for (QWidget* w : QApplication::topLevelWidgets())
+                if (auto* d = qobject_cast<SettingsDialog*>(w); d && d->isVisible()) list << d;
+            return list;
+        };
+
+        int calls = 0;
+        AppSettings received;
+        const AppSettings in = nonDefaultSettings();  // OCR + rules only: no model fetch
+        showSettingsDialog(in, [&](const AppSettings& s) {
+            ++calls;
+            received = s;
+        });
+        QCOMPARE(visibleDialogs().size(), 1);
+        QPointer<SettingsDialog> dialog = visibleDialogs().first();
+        QVERIFY(!dialog->isModal());
+        QCOMPARE(dialog->windowModality(), Qt::NonModal);
+        QVERIFY(!QApplication::activeModalWidget());  // no other window is blocked
+
+        // A second request brings the open window forward; its own callback is ignored.
+        showSettingsDialog(AppSettings::defaults(), [&](const AppSettings&) { calls += 100; });
+        QCOMPARE(visibleDialogs().size(), 1);
+        QCOMPARE(visibleDialogs().first(), dialog.data());
+
+        // OK: callback with the edited values, saved to %APPDATA%, window deleted.
+        dialog->accept();
+        QCOMPARE(calls, 1);
+        compareAll(received, in);
+        const AppSettings saved = AppSettings::load();
+        QCOMPARE(saved.ollamaModel, in.ollamaModel);
+        QCOMPARE(saved.jpgQuality, in.jpgQuality);
+        QTRY_VERIFY(dialog.isNull());
+
+        // Cancel: no callback.
+        showSettingsDialog(AppSettings::defaults(), [&](const AppSettings&) { ++calls; });
+        QCOMPARE(visibleDialogs().size(), 1);
+        dialog = visibleDialogs().first();
+        dialog->reject();
+        QCOMPARE(calls, 1);
+        QTRY_VERIFY(dialog.isNull());
     }
 };
 

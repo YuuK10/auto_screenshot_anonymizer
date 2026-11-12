@@ -165,11 +165,12 @@ void TrayApp::editClipboardImage() {
 }
 
 void TrayApp::showSettings() {
-    AppSettings s = settings_;
-    if (!openSettingsDialog(nullptr, s)) return;
-    settings_ = s;
-    applyHotkeys();
-    setStartWithWindows(settings_.startWithWindows);
+    // Non-modal: a capture or an editor keeps working while the settings window is open.
+    showSettingsDialog(settings_, [this](const AppSettings& s) {
+        settings_ = s;
+        applyHotkeys();
+        setStartWithWindows(settings_.startWithWindows);
+    });
 }
 
 void TrayApp::showAbout() {
@@ -193,7 +194,20 @@ void TrayApp::showAbout() {
         "</ul>")
         .arg(QStringLiteral(AA_VERSION), QDir::toNativeSeparators(AppSettings::filePath()).toHtmlEscaped(),
              QString::fromLatin1(qVersion()));
-    QMessageBox::about(nullptr, QStringLiteral("About AutoAnonymizer"), text);
+    // Non-modal, like the settings window: QMessageBox::about() is application-modal and would
+    // block the capture overlay and the editors while it is open.
+    if (about_) {
+        about_->raise();
+        about_->activateWindow();
+        return;
+    }
+    about_ = new QMessageBox(QMessageBox::NoIcon, QStringLiteral("About AutoAnonymizer"), text, QMessageBox::Ok);
+    about_->setIconPixmap(makeAppIcon().pixmap(64, 64));
+    about_->setAttribute(Qt::WA_DeleteOnClose);
+    about_->setWindowModality(Qt::NonModal);
+    about_->show();
+    about_->raise();
+    about_->activateWindow();
 }
 
 void TrayApp::showAlreadyRunning() {
@@ -204,6 +218,7 @@ void TrayApp::showAlreadyRunning() {
 
 void TrayApp::exitApp() {
     uninstallHotkeys();
+    if (about_) about_->close();
     if (tray_) tray_->hide();
     QApplication::quit();
 }

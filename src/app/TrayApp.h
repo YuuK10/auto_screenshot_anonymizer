@@ -5,9 +5,11 @@
 
 #include <QIcon>
 #include <QObject>
+#include <QPointer>
 
 class QSystemTrayIcon;
 class QMenu;
+class QMessageBox;
 
 namespace aa {
 
@@ -39,6 +41,7 @@ private:
     AppSettings settings_;
     QSystemTrayIcon* tray_ = nullptr;
     QMenu* menu_ = nullptr;
+    QPointer<QMessageBox> about_;  // non-modal About box, at most one
 };
 
 // Programmatic app icon (no binary asset needed).
