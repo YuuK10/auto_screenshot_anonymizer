@@ -139,7 +139,8 @@ private slots:
             clickWindow(other_);
             if (dialog) {
                 dialog->selectFile(path);
-                dialog->accept();
+                // QFileDialog::accept() is protected; the public QDialog::accept() dispatches to it.
+                static_cast<QDialog*>(dialog)->accept();
             }
         });
         const QString result = aa::ui::pickSaveFileName(owner_, QStringLiteral("Save as"), path,
