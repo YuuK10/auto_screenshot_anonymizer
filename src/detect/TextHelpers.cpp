@@ -4,6 +4,7 @@
 #include "DetectInternal.h"
 
 #include <QHash>
+#include <QSet>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonParseError>
@@ -11,6 +12,7 @@
 #include <algorithm>
 #include <cmath>
 #include <map>
+#include <optional>
 
 namespace aa::detail {
 
@@ -411,9 +413,29 @@ QString cpMid(const QString& s, int cpStart, int cpEnd) {
 }  // namespace
 
 int mapModelAnswer(const QJsonObject& data, const QVector<OcrLine>& lines, int width, int height,
-                   QVector<Box>& boxes, const InkRefiner* refiner) {
+                   QVector<Box>& boxes, const InkRefiner* refiner, bool wrappedValues) {
     auto spanBox = [refiner](const OcrLine& l, int s, int e) {
         return refiner ? refiner->span(l, estimateSpanTight(l, s, e)) : spanToBoxCp(l, s, e);
+    };
+    // Wrapped values (docs/PLAN.md section 3.22): one box for the first line, one for the rest.
+    std::optional<WrapLayout> layout;
+    if (wrappedValues) layout.emplace(lines);
+    QSet<QString> wrappedSeen;  // a wrapped value found again (repeated value, several findings)
+    auto addPieces = [&](const QVector<LinePiece>& pieces, const QString& cat, const QString& reason) {
+        if (pieces.size() > 1) {  // single-line spans stay exactly as without wrapped values
+            QString key = cat;
+            for (const LinePiece& p : pieces) key += QStringLiteral("|%1:%2-%3").arg(p.line).arg(p.start).arg(p.end);
+            if (wrappedSeen.contains(key)) return;
+            wrappedSeen.insert(key);
+        }
+        for (const WrappedPart& p : wrappedParts(lines, pieces, refiner)) boxes.append(makeBox(p.rect, cat, p.text, reason));
+    };
+    auto indexOf = [&lines](const OcrLine* l) { return int(l - lines.constData()); };
+    // A span found on one line; with wrapped values it continues on the stacked lines below
+    // when it was cut at the wrap edge (the model often copies only the first line's part).
+    auto addSpan = [&](const OcrLine& l, int s, int e, const QString& cat, const QString& reason) {
+        if (layout) addPieces(extendWrapped(*layout, {LinePiece{indexOf(&l), s, e}}, cat), cat, reason);
+        else boxes.append(makeBox(spanBox(l, s, e), cat, cpMid(l.text, s, e), reason));
     };
     QHash<int, const OcrLine*> byId;
     for (const OcrLine& l : lines) byId.insert(l.id, &l);  // later ids win, like a dict
@@ -433,22 +455,87 @@ int mapModelAnswer(const QJsonObject& data, const QVector<OcrLine>& lines, int w
         int lineId = 0;
         if (pyInt(f.value(QStringLiteral("line_id")), &lineId)) line = byId.value(lineId, nullptr);
         bool hit = false;
-        if (line) {
+        QVector<int> idRange;  // valid line_id..end_line_id range whose text did not match
+        if (layout && line) {
+            const int li = indexOf(line);
+            int endId = 0;
+            const OcrLine* endLine = nullptr;
+            if (pyInt(f.value(QStringLiteral("end_line_id")), &endId) && endId != lineId)
+                endLine = byId.value(endId, nullptr);
+            if (endLine) {
+                // the ids give the range; the text must confirm it (small models get ids wrong)
+                const int ei = indexOf(endLine);
+                QVector<int> r = layout->range(li, ei);
+                if (r.isEmpty()) r = layout->range(ei, li);  // ids given in reverse order
+                if (!r.isEmpty()) {
+                    const QVector<LinePiece> pieces = findAcrossLines(lines, r, text);
+                    if (!pieces.isEmpty()) {
+                        addPieces(pieces, cat, reason);
+                        hit = true;
+                    } else {
+                        idRange = r;
+                    }
+                }
+            }
+            if (!hit) {
+                // not complete on its line: maybe wrapped over the stacked lines around it
+                const TextHit single = findText(toU32(line->text), toU32(text));
+                if (!single.whole) {
+                    int matched = 0;
+                    const QVector<LinePiece> pieces = findAcrossLines(
+                        lines, layout->window(li, kMaxWrappedLines, kMaxWrappedLines), text, &matched);
+                    if (pieces.size() > 1 && matched > single.matched) {
+                        addPieces(pieces, cat, reason);
+                        hit = true;
+                    }
+                }
+            }
+        }
+        if (line && !hit) {
             for (const auto& s : findSpansCp(toU32(line->text), toU32(text))) {
-                boxes.append(makeBox(spanBox(*line, s.first, s.second), cat, cpMid(line->text, s.first, s.second), reason));
+                addSpan(*line, s.first, s.second, cat, reason);
                 hit = true;
             }
         }
         const QPair<QString, QString> key{text.toLower(), cat};
         if (!valuesSeen.contains(key)) valuesSeen.append(key);
+        if (!hit && layout) {
+            // wrong line id: the value may be wrapped somewhere else. Used only when it explains
+            // more of the value than the best single line.
+            int best = 0;
+            QVector<LinePiece> bestPieces;
+            for (int s : layout->chainStarts()) {
+                int matched = 0;
+                const QVector<LinePiece> pieces = findAcrossLines(lines, layout->window(s, 0, int(lines.size())), text, &matched);
+                if (pieces.size() > 1 && matched > best) {
+                    best = matched;
+                    bestPieces = pieces;
+                }
+            }
+            if (!bestPieces.isEmpty()) {
+                int bestSingle = 0;
+                for (const OcrLine& l : lines) bestSingle = std::max(bestSingle, findText(toU32(l.text), toU32(text)).matched);
+                if (best > bestSingle) {
+                    addPieces(bestPieces, cat, reason);
+                    hit = true;
+                }
+            }
+        }
         if (!hit) {
             // wrong line id or OCR mismatch: search every line
             for (const OcrLine& l : lines) {
                 for (const auto& s : findSpansCp(toU32(l.text), toU32(text))) {
-                    boxes.append(makeBox(spanBox(l, s.first, s.second), cat, cpMid(l.text, s.first, s.second), reason));
+                    addSpan(l, s.first, s.second, cat, reason);
                     hit = true;
                 }
             }
+        }
+        if (!hit && line && !idRange.isEmpty()) {
+            // the ids gave a valid wrapped range: cover all of it
+            QVector<LinePiece> pieces;
+            for (int k : idRange) pieces << LinePiece{k, 0, int(toU32(lines[k].text).size())};
+            addPieces(pieces, cat, reason + QStringLiteral(" (whole lines: exact text not found)"));
+            hit = true;
         }
         if (!hit && line) {
             boxes.append(makeBox(refiner ? refiner->wholeLine(*line) : RectF{line->x0, line->y0, line->x1, line->y1}, cat, line->text,
@@ -468,7 +555,7 @@ int mapModelAnswer(const QJsonObject& data, const QVector<OcrLine>& lines, int w
             long long i;
             while ((i = pyFind(low, v, start)) >= 0) {
                 const int s = int(i), e = int(i + v.size());
-                boxes.append(makeBox(spanBox(l, s, e), cat, cpMid(l.text, s, e), QStringLiteral("repeated value")));
+                addSpan(l, s, e, cat, QStringLiteral("repeated value"));
                 start = size_t(e);
             }
         }

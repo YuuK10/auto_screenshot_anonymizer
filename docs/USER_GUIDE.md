@@ -100,7 +100,7 @@ loaded in the background when the app starts.
 | Hotkeys | Region / full screen / all monitors. Click a field and press the keys (PrintScreen works), *Clear* removes a hotkey. A single key without modifier is only allowed for PrintScreen and F1–F24 |
 | Output | Save folder (default `Pictures\AutoAnonymizer`), file-name pattern with preview (`{yyyy} {MM} {dd} {HH} {mm} {ss}`, default `{yyyy}-{MM}-{dd}_{HH}-{mm}-{ss}`), default format for quick save (PNG or JPG), JPG quality |
 | Editor | Default stroke and fill colors, line width, font, redaction style |
-| Detection | Mode (*Ollama* or *OCR + rules only*), Ollama host and model (list loaded from Ollama, *Refresh*), thinking, timeout, max image side sent to the AI, categories to detect, padding around boxes, pixel size, box color, custom regex rules (pattern, category, capture group) with a live test field |
+| Detection | Mode (*Ollama* or *OCR + rules only*), Ollama host and model (list loaded from Ollama, *Refresh*), thinking, timeout, max image side sent to the AI, categories to detect, padding around boxes, *Fit boxes tightly to the text*, *Detect values wrapped over several lines* (a long token cut by the window width is found across lines and covered by one box on its first line and one box for the other lines), pixel size, box color, custom regex rules (pattern, category, capture group) with a live test field |
 
 Settings are stored in `%APPDATA%\AutoAnonymizer\settings.ini`.
 

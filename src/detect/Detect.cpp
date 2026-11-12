@@ -64,7 +64,7 @@ Detection detect(const QImage& image, const DetectOptions& options, const Cancel
         report(DetectStage::Rules, QStringLiteral("Applying rules..."));
         const Rules rules(options.customRules);
         d.warnings << rules.warnings();
-        boxes += runRules(d.lines, rules, refiner.get());
+        boxes += runRules(d.lines, rules, refiner.get(), options.wrappedValues);
         report(DetectStage::Rules, QStringLiteral("%1 items matched by rules.").arg(boxes.size()));
     }
 
@@ -78,8 +78,8 @@ Detection detect(const QImage& image, const DetectOptions& options, const Cancel
         req.model = options.model;
         req.think = options.think;
         req.timeoutSec = options.timeoutSec;
-        req.prompt = buildPrompt(options.useOcr ? &d.lines : nullptr, options.enabledCategories);
-        req.schemaJson = buildSchemaJson(options.useOcr);
+        req.prompt = buildPrompt(options.useOcr ? &d.lines : nullptr, options.enabledCategories, options.wrappedValues);
+        req.schemaJson = buildSchemaJson(options.useOcr, options.wrappedValues);
         req.imagePngBase64 = imagePngBase64(image, options.maxSide);
         const QString asking = QStringLiteral("Asking %1 (thinking %2)...")
                                    .arg(options.model, options.think ? QStringLiteral("on") : QStringLiteral("off"));
@@ -110,7 +110,7 @@ Detection detect(const QImage& image, const DetectOptions& options, const Cancel
             d.warnings << QStringLiteral("AI answer unusable; continuing with OCR rules only.");
             data = QJsonObject();
         }
-        const int aiCount = mapModelAnswer(data, d.lines, W, H, boxes, refiner.get());
+        const int aiCount = mapModelAnswer(data, d.lines, W, H, boxes, refiner.get(), options.wrappedValues);
         report(DetectStage::Ai, QStringLiteral("AI flagged %1 items.").arg(aiCount));
     }
     return finish();
@@ -144,6 +144,7 @@ int runDetectJsonCli(const QStringList& args) {
         else if (a == QLatin1String("--no-rules")) options.useRules = false;
         else if (a == QLatin1String("--no-ocr")) options.useOcr = false;
         else if (a == QLatin1String("--no-tight")) options.tightBoxes = false;
+        else if (a == QLatin1String("--no-wrap")) options.wrappedValues = false;
         else if (a.startsWith(QLatin1String("--")) || !imagePath.isEmpty()) usage = true;
         else imagePath = a;
     }
@@ -151,7 +152,7 @@ int runDetectJsonCli(const QStringList& args) {
     int rc = 0;
     if (usage || imagePath.isEmpty()) {
         out.insert(QStringLiteral("error"),
-                   QStringLiteral("Usage: AutoAnonymizer.exe --detect-json <image> [--no-ai] [--no-rules] [--no-ocr] [--no-tight]"));
+                   QStringLiteral("Usage: AutoAnonymizer.exe --detect-json <image> [--no-ai] [--no-rules] [--no-ocr] [--no-tight] [--no-wrap]"));
         rc = 2;
     } else {
         const QImage image(imagePath);

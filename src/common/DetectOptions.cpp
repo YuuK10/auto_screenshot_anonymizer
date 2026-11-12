@@ -11,6 +11,7 @@ DetectOptions detectOptionsFrom(const AppSettings& s) {
     o.timeoutSec = s.timeoutSec;
     o.maxSide = s.maxSide;
     o.tightBoxes = s.tightBoxes;
+    o.wrappedValues = s.wrappedValues;
     o.enabledCategories = s.enabledCategories;
     o.customRules = s.customRules;
     return o;

@@ -351,6 +351,13 @@ QWidget* SettingsDialog::buildDetectionTab() {
     tightBoxes_->setToolTip(QStringLiteral("Snaps detected boxes to the text pixels; the padding stops before other text."));
     tightBoxes_->setChecked(base_.tightBoxes);
     red->addRow(QString(), tightBoxes_);
+    wrappedValues_ = new QCheckBox(QStringLiteral("Detect values wrapped over several lines"));
+    wrappedValues_->setObjectName(QStringLiteral("wrappedValues"));
+    wrappedValues_->setToolTip(QStringLiteral(
+        "A value cut by the window width (a long Bearer token, a cookie) is found across lines and covered "
+        "by one box on its first line and one box for the other lines."));
+    wrappedValues_->setChecked(base_.wrappedValues);
+    red->addRow(QString(), wrappedValues_);
     pixelSize_ = new QSpinBox;
     pixelSize_->setRange(2, 200);
     pixelSize_->setSuffix(QStringLiteral(" px"));
@@ -654,6 +661,7 @@ AppSettings SettingsDialog::values() const {
         if (categories_->item(i)->checkState() == Qt::Checked) s.enabledCategories << categories_->item(i)->text();
     s.padding = padding_->value();
     s.tightBoxes = tightBoxes_->isChecked();
+    s.wrappedValues = wrappedValues_->isChecked();
     s.pixelSize = pixelSize_->value();
     s.boxColor = boxColor_->color();
     s.customRules = rules();

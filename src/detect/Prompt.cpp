@@ -77,6 +77,11 @@ Answer ONLY with JSON: {"findings": [...], "regions": [...]}.
 - "regions": ONLY for sensitive things NOT covered by OCR lines (faces, signatures, QR codes,
   text the OCR missed). "box_2d": [y_min, x_min, y_max, x_max] normalized 0-1000. Usually empty.)PROMPT";
 
+// Added after "report each occurrence." when DetectOptions::wrappedValues is on.
+const char kWrappedSentence[] = R"PROMPT( If ONE value is wrapped over
+  several consecutive lines (e.g. a long token cut by the window width), give ONE finding with
+  "line_id" = its first line, "end_line_id" = its last line and "text" = the whole value.)PROMPT";
+
 QString guide(const QStringList& enabled) {
     QString g = QString::fromUtf8(kGuideHead);
     for (const CategoryEntry& e : categoryEntries()) {
@@ -92,15 +97,21 @@ QString guide(const QStringList& enabled) {
 
 }  // namespace
 
-QString buildPrompt(const QVector<OcrLine>* lines, const QStringList& enabledCategories) {
+QString buildPrompt(const QVector<OcrLine>* lines, const QStringList& enabledCategories, bool wrappedValues) {
     const QString g = guide(enabledCategories);
     if (!lines) return g + QString::fromUtf8(kNoOcrTail);
     QStringList listing;
     for (const OcrLine& l : *lines) listing << QStringLiteral("[%1] %2").arg(l.id).arg(l.text);
-    return g + QString::fromUtf8(kOcrHead) + listing.join(QLatin1Char('\n')) + QString::fromUtf8(kOcrTail);
+    QString tail = QString::fromUtf8(kOcrTail);
+    if (wrappedValues) {
+        const QString anchor = QStringLiteral("report each occurrence.");
+        Q_ASSERT(tail.count(anchor) == 1);
+        tail.replace(anchor, anchor + QString::fromUtf8(kWrappedSentence));
+    }
+    return g + QString::fromUtf8(kOcrHead) + listing.join(QLatin1Char('\n')) + tail;
 }
 
-QByteArray buildSchemaJson(bool withOcr) {
+QByteArray buildSchemaJson(bool withOcr, bool wrappedValues) {
     // Same structure and key order as python build_schema().
     static const QByteArray region =
         R"({"type":"object","properties":{"box_2d":{"type":"array","items":{"type":"integer"},"minItems":4,"maxItems":4},)"
@@ -108,6 +119,16 @@ QByteArray buildSchemaJson(bool withOcr) {
     static const QByteArray finding =
         R"({"type":"object","properties":{"line_id":{"type":"integer"},"text":{"type":"string"},)"
         R"("category":{"type":"string"},"reason":{"type":"string"}},"required":["line_id","text","category"]})";
+    // wrapped values: optional "end_line_id" after "text" (the model knows the last line once it
+    // has copied the whole value)
+    static const QByteArray wrappedFinding =
+        R"({"type":"object","properties":{"line_id":{"type":"integer"},"text":{"type":"string"},)"
+        R"("end_line_id":{"type":"integer"},)"
+        R"("category":{"type":"string"},"reason":{"type":"string"}},"required":["line_id","text","category"]})";
+    if (withOcr && wrappedValues)
+        return R"({"type":"object","properties":{"findings":{"type":"array","items":)" + wrappedFinding +
+               R"(},"regions":{"type":"array","items":)" + region +
+               R"(}},"required":["findings","regions"]})";
     if (withOcr)
         return R"({"type":"object","properties":{"findings":{"type":"array","items":)" + finding +
                R"(},"regions":{"type":"array","items":)" + region +

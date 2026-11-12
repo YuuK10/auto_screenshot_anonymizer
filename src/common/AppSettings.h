@@ -72,6 +72,9 @@ struct AppSettings {
     // Fit each detected box to the text pixels of the image (ink snapping) and stop the
     // padding before other text. false = the Python pipeline's boxes, unchanged.
     bool tightBoxes = true;
+    // Detect values wrapped over several lines (a Bearer token cut by the window width): rules
+    // and AI results continue across stacked OCR lines. false = Python parity.
+    bool wrappedValues = true;
     int pixelSize = 12;                  // pixelate block size (>= 2)
     QColor boxColor = Qt::black;         // solid box color
     QVector<CustomRule> customRules;

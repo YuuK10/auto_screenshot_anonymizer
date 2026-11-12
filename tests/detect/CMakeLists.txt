@@ -13,3 +13,5 @@ aa_add_test(test_detect_mapping SOURCES test_detect_mapping.cpp Golden.h LIBS aa
 aa_add_test(test_tight_boxes SOURCES test_tight_boxes.cpp LIBS aa_detect)
 # Real fonts: the "minimal" platform renders glyphs as empty boxes unless enable_fonts is set.
 set_tests_properties(test_tight_boxes PROPERTIES TIMEOUT 600 ENVIRONMENT "QT_QPA_PLATFORM=minimal:enable_fonts")
+# Values wrapped over several lines (docs/PLAN.md section 3.22), synthetic OCR lines.
+aa_add_test(test_wrapped SOURCES test_wrapped.cpp LIBS aa_detect)

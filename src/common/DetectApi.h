@@ -32,6 +32,10 @@ struct DetectOptions {
     // Fit every box to the text pixels of the image (see AppSettings::tightBoxes).
     // false = boxes exactly as the Python pipeline computes them (parity tests, --no-tight).
     bool tightBoxes = true;
+    // Values wrapped over several OCR lines (see AppSettings::wrappedValues): rules across
+    // stacked lines, "end_line_id" in the AI answer, one box for the first line and one for the
+    // other lines. false = the Python pipeline (parity tests, --no-wrap).
+    bool wrappedValues = true;
     // Categories kept in the prompt and in the results. Empty = all sensitiveCategories().
     QStringList enabledCategories;
     QVector<CustomRule> customRules;  // appended after the built-in rules
@@ -99,7 +103,7 @@ QImage applyRedaction(const QImage& image, const QVector<Box>& boxes, RedactionS
 QStringList ollamaModels(const QString& host, QString* error = nullptr);
 
 // Hidden test CLI, called by main() when the first argument is "--detect-json":
-//   AutoAnonymizer.exe --detect-json <image> [--no-ai] [--no-rules] [--no-ocr]
+//   AutoAnonymizer.exe --detect-json <image> [--no-ai] [--no-rules] [--no-ocr] [--no-tight] [--no-wrap]
 // Prints {"lines": [...], "boxes": [...], "warnings": [...], "error": "..."} as UTF-8 JSON on
 // stdout (line: id, text, x0, y0, x1, y1, words[]; box: x0, y0, x1, y1, category, text,
 // source, reason). Uses the settings file for host/model. Returns the process exit code.

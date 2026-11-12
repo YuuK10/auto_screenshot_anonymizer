@@ -283,6 +283,49 @@ cursor closest to the line direction (orchestrator default, not asked). The curs
 the handle drag. Implemented in `EditorView::updateCursor` / `handleAt` / `handleCursor`
 (`src/editor/EditorView.cpp`); test `test_editor` case `resizeHandleCursors`.
 
+### 3.22 Values wrapped over several lines (decided with the user on 2026-11-12)
+
+Problems reported by the user: (1) when the keyword `Bearer` is at the end of one line and the
+token on the next one, the token is not detected; (2) a long secret wrapped over several lines
+gets one box per line, and the AI sometimes misses one of the lines. Causes found in the code:
+the rules run on one OCR line at a time (`runRules`); `mapModelAnswer` looks for the model's
+text inside one line (fuzzy match needs 70 % of the value on that line) and its last fallback
+covers only the given line; `mergeBoxes` never merges boxes of different rows.
+Decisions (package `W1-wrapped-values`, done by the orchestrator alone, no agent):
+
+- **Stacked lines**: line B is "stacked" under line A when it is the next text row of the same
+  column (similar height, gap below 0.9 line height, horizontal overlap, B starts at most about
+  4 characters to the right of A's start). A line "reaches the wrap edge" when its right end is
+  within 2 characters of the widest line of its stacked chain.
+- **Rules**: also run on each pair of stacked lines joined with a line break; such a match is
+  kept only when it crosses the break (`Bearer⏎<token>`, `Cookie:⏎<value>`). A match that ends
+  at the end of a line reaching the wrap edge continues into the leading run of token characters
+  of the stacked line below (a whole line for `cookie`), repeated up to 15 lines. Conditions,
+  found on the real samples (the contact card's e-mail continued into the birth date below it,
+  the terminal's GitHub token into the `jdoe` of the next prompt): only the token-like
+  categories `auth_token`, `cookie`, `other` continue; the part on the cut line has at least 8
+  characters; the run must be followed by a space, the end of the line or a delimiter
+  (`" ' , ; & ) ] } >`), never by `:` (next header name) or `@`. The joined-pair matches skip
+  the fixed-format categories `phone`, `ip_address`, `national_id`, `bank_account` (false
+  positives in number tables). AI single-line hits continue the same way (the model often
+  copies only the first line's part).
+- **AI**: findings get an optional `end_line_id` (JSON schema + one prompt sentence: a wrapped
+  value = one finding with the first and last line ids and the whole value). The user's idea:
+  the ids give the range. Because small models get ids wrong, the range is used only when its
+  lines are stacked, at most 15 lines, and the joined text of the range contains the value
+  (exact, whitespace-insensitive, or fuzzy >= 70 %). Without a usable range, the value is
+  searched across the stacked lines around `line_id` (15 above and below), and this result is
+  used only when it spans several lines and explains more characters of the value than the
+  best single line. If nothing matches and the range was valid, the whole range is covered.
+- **Boxes (user choice)**: one rectangle for the part on the first line, and one rectangle for
+  all the other lines (to cover only what is needed: the label at the start of the first line
+  stays visible). Everything between the first and the last line is covered, so a middle line
+  cannot be missed.
+- **Setting** `wrappedValues` (INI `detection/wrappedValues`, default on, Detection tab "Detect
+  values wrapped over several lines"); `DetectOptions::wrappedValues`; CLI `--no-wrap`. Off =
+  Python parity (prompt and schema byte-identical; golden tests and
+  `python/compare_detection.py`, which passes `--no-wrap`).
+
 ---
 
 ## 4. Environment facts (checked 2026-11-10)
@@ -572,6 +615,7 @@ One line per package while it runs. A new session uses this table to resume afte
 | P1-capture-arrows | `docs/briefs/P1-capture-arrows.md` | `worktree-agent-a55bae730a454422b` | `.claude/worktrees/agent-a55bae730a454422b` | **merged** (245ddd6, fd0bccf, review fixes 7cd03bd; merge 55d7946; 17/17 pass, 0 warnings) |
 | P2-editor-precision | `docs/briefs/P2-editor-precision.md` | `worktree-agent-a6129a3cdc077048b` | `.claude/worktrees/agent-a6129a3cdc077048b` | **merged** (190c88e, 2ba5395, review fixes d880fe3; merge e8580e2; test_editor 31 cases pass) |
 | T1-tight-boxes | `docs/briefs/T1-tight-boxes.md` + `docs/briefs/T1-tight-boxes-fixes.md` | `worktree-agent-a03a54f50cf7b5696` | `.claude/worktrees/agent-a03a54f50cf7b5696` | **merged** (rounds: 42342e6, round 2 2d9eeec merged as 9c66b13; 16/16 pass, 0 warnings, PARITY OK; user checked it in the app: "looks good"; merged into `main`) |
+| W1-wrapped-values (orchestrator, no agent) | §3.22 (no brief: orchestrator alone) | `claude/beautiful-ride-1xr6f2` | cloud session (Linux container), no local worktree | **pushed, waiting for CI + the user's check in the app** |
 
 Feature branch (orchestrator) for M4–M5: `claude/m4-m5-6bad21`, worktree
 `.claude/worktrees/m4-m5-6bad21`, cut from `claude/ai-screenshot-app-continue-45269f` (`92b9ad4`)
@@ -606,11 +650,28 @@ worktrees/branches are merged and can be removed. Check a running agent: `git lo
 | 2026-11-11 | Precise placement | **Merged into `main`** | P1 capture (Sonnet review: 0 blocking, 7 risks; round 1 7cd03bd: press + arrow starts the drag at once, per-monitor clamping with pure `nudgeOnMonitors` (no landing in layout gaps, drag stays on its start monitor), `SetCursorPos` read-back is the truth, only plain/Shift arrows, OS-cursor snap of events only at fractional DPR; new test `test_nudge`). Merged 55d7946. P2 editor (Sonnet review: 0 blocking, 6 risks; round 1 d880fe3: a real move ends the nudge, nudge cleared on tool/image change, loupe text/rect cached and repaint limited, loupe rendered with `EditorScene::renderClean` (no handles, crop shade skipped while exporting), synthetic move ignored, only plain/Shift arrows, view takes focus on enter with a drawing tool). Merged e8580e2. Full build 0 warnings, 17/17 pass (test_editor 31 cases). Known: both settings apply to editors opened after the change (snapshot, like the other editor defaults). User checked it in the app ("That's good") and asked to merge: `main` fast-forwarded and pushed. |
 | 2026-11-11 | Resize cursors | **Merged into `main`** | New session, worktree `.claude/worktrees/resize-cursor-adaptation-4c438d`, branch `claude/resize-cursor-adaptation-4c438d` (from `main` `735152f`). Done by the orchestrator alone (small change, no agent): §3.21. Build through the junction `C:\Users\LOICS\Dev\aa-cursor` (path length, §9; remove with `cmd /c rmdir C:\Users\LOICS\Dev\aa-cursor`). Commit `a34f1b7`, pushed. `tools/build.ps1 -Test .` 0 warnings, 17/17 pass; new `test_editor` case `resizeHandleCursors` passes. The user asked to merge: `main` fast-forwarded to this branch and pushed; root checkout fast-forwarded; junction removed. |
 | 2026-11-11 | GitHub CI/CD | **Merged into `main`** | New session, worktree `.claude/worktrees/github-ci-cd-workflows-d7c5b9`, branch `claude/github-ci-cd-workflows-d7c5b9` (from `main` `735152f`). User asked for: a build workflow that uploads the exe as an artifact, a test workflow, a CI workflow calling both on every push, a release workflow on tags `v*.*.*`. Added `.github/workflows/{ci,build,test,release}.yml` and composite actions `.github/actions/{setup-build,save-vcpkg-cache}` (described in `docs/BUILD.md` §6). Choices: CI runs on every branch push (tests `needs: build` so they reuse the vcpkg cache the build saved); vcpkg binary cache = `C:cpkg-archives` in the Actions cache, keys end with the run id, saved only when vcpkg added packages, also on failure; build from a junction `C:a` (path length, §9); RapidOCR 3.10.0 models downloaded from ModelScope and checked by SHA-256 (no Python on the runner), so `src/detect/CMakeLists.txt` now takes the default of `AA_RAPIDOCR_MODELS_DIR` from the environment variable of the same name when set; release requires the tagged commit to be on `main`, warns when the tag differs from the CMake project version (0.1.0), runs build + tests, then `gh release create` with `AutoAnonymizer.exe` + `.sha256`. Validated only as YAML locally (no `gh`/actionlint here). The user checked the pipeline on GitHub ("ça fonctionne") and asked to merge: `origin/main` (resize cursors, `79539f6`) merged into the branch, then `main` fast-forwarded and pushed. |
+| 2026-11-12 | Wrapped values | Code done, waiting for CI | New cloud session (Linux container, branch `claude/beautiful-ride-1xr6f2` from `main` `63c1b94`). User reported: a Bearer token whose keyword is on the line before is not detected, and long secrets wrapped over several lines get one box per line (the AI sometimes misses a line). Decisions in §3.22 (user: the ids give the range, idea of `end_line_id`; one rectangle for the first line + one for the rest). Orchestrator alone (no agent). New `src/detect/Wrap.cpp` (`WrapLayout`, `extendWrapped`, `findText`, `findAcrossLines`, `wrappedParts`), wrapped paths in `runRules` / `mapModelAnswer`, prompt sentence + optional `end_line_id` in the schema, setting `wrappedValues` (contract `AppSettings`, `DetectOptions`), Settings checkbox, CLI `--no-wrap` (passed by `python/compare_detection.py`), new test `test_wrapped` (20 cases), `test_settings` case `wrappedValuesCheckbox`. Checked in the container with apt Qt 6.4 + GCC (ephemeral, not on the user's machine, so not in `docs/TOOLCHAIN.md`): the portable detect sources + `test_rules`, `test_spans`, `test_prompt`, `test_merge`, `test_detect_mapping`, `test_span_to_box`, `test_wrapped` = 7/7 pass, 0 warnings (`-Wall -Wextra`). Probe on the golden OCR lines of the 4 samples: first version continued the contact card e-mail into the birth date and the terminal token into `jdoe@`; continuation tightened (token-like categories, >= 8 characters, delimiter after the run); now option on = option off on all 4 samples. Not checked here: MSVC build, `test_settings`, `test_tight_boxes`, `test_ocr`, the app (Windows only) -> CI and the user. |
 | 2026-11-10 | M2 + M1 | Merged | Editor then capture merged into the feature branch before detect (M3 still running; contracts are frozen, so the order does not matter). Sonnet reviews done; fixes applied by the agents (capture 5f21e68: hotkey callback after uninstall, GDI null checks, child-window cap/clipping; editor 6caed9a: base image DPR forced to 1, opaque solid boxes, redaction rect snapped outward without antialiasing, fail-closed pixelate, text committed before image ops, filename sanitizing). Orchestrator fix: `src/app/Autostart.cpp` Run-key path used invalid escapes (now a raw string). Full `ctest`: 5/5 pass, 0 warnings. Not tested yet: UI driven by hand (overlay, drawing, handles, crop Enter/Esc, drop). Review notes left for the manual check: Win/Alt hotkey release side effects, injected PrtSc events are swallowed, overlay Esc focus if SetForegroundWindow fails, mixed-DPI loupe offsets, own windows visible in the frozen grab. |
 | 2026-11-10 | Test harness | Done | vcpkg static qtbase has no `offscreen` platform plugin: QTEST_MAIN tests hung. `aa_add_test` now imports `Qt6::QMinimalIntegrationPlugin` and sets `QT_QPA_PLATFORM=minimal`; guard test `test_gui_platform`. Agent A open points for the manual check: Esc focus on the overlay, mixed-DPI mapping, loupe at monitor edges; TrayApp should delay the grab after a tray-menu click (menu fade may be captured). |
 | 2026-11-10 | M0 | **Done** | Dependencies built (static Qt 6.11.3, OpenCV 4.14.0, Clipper2 2.0.1). App builds; `test_common` passes (7 tests). `AutoAnonymizer.exe` (RelWithDebInfo, no OCR models yet) = 31.7 MB, depends on system DLLs only (`icuuc.dll` is the Windows ICU forwarder in System32), idle RAM 23 MB, runs from an empty folder, single instance works (second launch exits with code 0). Fixes during M0: `tools/build.ps1` (VS dev shell overrides `VCPKG_ROOT`; PS 5.1 native stderr), tests use `QT_QPA_PLATFORM=offscreen` (QTEST_GUILESS_MAIN rejects `-platform`), settings file moved to `%APPDATA%` with INI section `[app]` instead of `general`. Not verified by Claude: clicking the tray menu entries (stub capture/editor). |
 
 ### Next steps
+
+**Wrapped values (§3.22, package W1-wrapped-values): code pushed on `claude/beautiful-ride-1xr6f2`,
+not merged.** Last updated: 2026-11-12. Steps:
+
+1. Check the GitHub Actions workflow "CI" for the branch `claude/beautiful-ride-1xr6f2` (build +
+   tests on Windows, MSVC `/W4`): it must be green with 18 tests (17 + `test_wrapped`). If MSVC
+   reports an error or warning, fix it in `src/detect/Wrap.cpp` / `Rules.cpp` / `TextHelpers.cpp`.
+2. On the Windows machine: `git fetch origin claude/beautiful-ride-1xr6f2`, check it out in a
+   worktree, `powershell -ExecutionPolicy Bypass -File tools/build.ps1 -Test .` (0 warnings, 18
+   pass), then `py -3.13 python/compare_detection.py` = PARITY OK (it now passes `--no-wrap`).
+3. The user checks in `build/default/bin/AutoAnonymizer.exe` (or the CI artifact
+   `AutoAnonymizer`): a screenshot with `Authorization: Bearer` at the end of a line and the token on
+   the next one (OCR + rules only, then with Ollama), and a long token wrapped over 3+ lines: one
+   box on the first line + one box over the other lines; Settings > Detection > "Detect values
+   wrapped over several lines" off = old behaviour.
+4. If the user agrees: update this section, merge into `main` (fast-forward if possible), push.
 
 **GitHub CI/CD (`docs/BUILD.md` §6): merged into `main` on 2026-11-11.** The user checked the CI run on GitHub
 (green). Every push now runs workflow "CI" (build + tests; artifact `AutoAnonymizer`). Nothing running locally. Left:

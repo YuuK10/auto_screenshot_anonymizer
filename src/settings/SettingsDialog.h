@@ -130,6 +130,7 @@ private:
     QListWidget* categories_ = nullptr;
     QSpinBox* padding_ = nullptr;
     QCheckBox* tightBoxes_ = nullptr;
+    QCheckBox* wrappedValues_ = nullptr;
     QSpinBox* pixelSize_ = nullptr;
     ui::ColorButton* boxColor_ = nullptr;
     QTableWidget* rules_ = nullptr;

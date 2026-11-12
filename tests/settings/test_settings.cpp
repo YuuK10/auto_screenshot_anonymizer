@@ -1,4 +1,5 @@
 // Settings module tests: dialog round-trip, validation, file name preview, hotkey field.
+#include "DetectApi.h"
 #include "HotkeyEdit.h"
 #include "SettingsDialog.h"
 
@@ -47,6 +48,7 @@ AppSettings nonDefaultSettings() {
     s.enabledCategories = {sensitiveCategories().at(0), sensitiveCategories().at(2)};
     s.padding = 9;
     s.tightBoxes = false;
+    s.wrappedValues = false;
     s.pixelSize = 17;
     s.boxColor = QColor(200, 100, 0);
     s.customRules = {CustomRule{QStringLiteral("TICKET-(\\d+)"), sensitiveCategories().at(1), 1},
@@ -84,6 +86,7 @@ void compareAll(const AppSettings& a, const AppSettings& b) {
     QCOMPARE(a.enabledCategories, b.enabledCategories);
     QCOMPARE(a.padding, b.padding);
     QCOMPARE(a.tightBoxes, b.tightBoxes);
+    QCOMPARE(a.wrappedValues, b.wrappedValues);
     QCOMPARE(a.pixelSize, b.pixelSize);
     QCOMPARE(a.boxColor, b.boxColor);
     QCOMPARE(a.customRules.size(), b.customRules.size());
@@ -120,6 +123,21 @@ private slots:
         in.tightBoxes = false;
         SettingsDialog off(in, nullptr, false);
         QVERIFY(!off.findChild<QCheckBox*>(QStringLiteral("tightBoxes"))->isChecked());
+    }
+
+    void wrappedValuesCheckbox() {
+        QVERIFY(AppSettings::defaults().wrappedValues);
+        AppSettings in = AppSettings::defaults();
+        SettingsDialog dialog(in, nullptr, false);
+        auto* box = dialog.findChild<QCheckBox*>(QStringLiteral("wrappedValues"));
+        QVERIFY(box);
+        QVERIFY(box->isChecked());
+        box->setChecked(false);
+        QVERIFY(!dialog.values().wrappedValues);
+        in.wrappedValues = false;
+        SettingsDialog off(in, nullptr, false);
+        QVERIFY(!off.findChild<QCheckBox*>(QStringLiteral("wrappedValues"))->isChecked());
+        QVERIFY(!detectOptionsFrom(in).wrappedValues);
     }
 
     void precisionCheckboxes() {

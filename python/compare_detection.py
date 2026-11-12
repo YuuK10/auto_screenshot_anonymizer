@@ -2,7 +2,7 @@
 """Parity check between the Python pipeline and the C++ port (OCR + rules, no AI).
 
 For every image in samples/ it runs python detect.detect(provider=None) and
-`AutoAnonymizer.exe --detect-json <image> --no-ai --no-tight`, then prints:
+`AutoAnonymizer.exe --detect-json <image> --no-ai --no-tight --no-wrap`, then prints:
   - the OCR line text match rate (Python lines whose best-overlapping C++ line has the same text),
   - the max line box difference in pixels,
   - the box IoU: every Python box is matched with the C++ box of the same category and text
@@ -50,7 +50,7 @@ def run_cpp(exe: Path, image: Path, tmp: Path, env: dict) -> dict:
     if image.suffix.lower() not in QT_FORMATS:  # Qt has no WebP decoder: same pixels as PNG
         src = tmp / (image.stem + ".png")
         Image.open(image).convert("RGB").save(src)
-    out = subprocess.run([str(exe), "--detect-json", str(src), "--no-ai", "--no-tight"], capture_output=True, timeout=600,
+    out = subprocess.run([str(exe), "--detect-json", str(src), "--no-ai", "--no-tight", "--no-wrap"], capture_output=True, timeout=600,
                          env=env)
     if not out.stdout.strip():
         raise RuntimeError(f"no output from {exe} (exit code {out.returncode}): {out.stderr.decode(errors='replace')}")

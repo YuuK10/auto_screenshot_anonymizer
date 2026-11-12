@@ -1,6 +1,10 @@
 // Port of python/auto_anonymizer/rules.py: deterministic regex safety net on OCR text.
 #include "DetectInternal.h"
 
+#include <QSet>
+
+#include <algorithm>
+
 namespace aa::detail {
 
 namespace {
@@ -92,13 +96,79 @@ QVector<RuleMatch> Rules::findMatches(const QString& text) const {
             if (start < 0 || end <= start) continue;
             if (rule.category == QLatin1String("phone") && !plausiblePhone(text.mid(start, end - start)))
                 continue;
-            hits.append(RuleMatch{rule.category, int(start), int(end)});
+            hits.append(RuleMatch{rule.category, int(start), int(end), int(m.capturedStart(0)), int(m.capturedEnd(0))});
         }
     }
     return hits;
 }
 
-QVector<Box> runRules(const QVector<OcrLine>& lines, const Rules& rules, const InkRefiner* refiner) {
+namespace {
+
+// Rules with wrapped values (docs/PLAN.md section 3.22): every match may continue on the
+// stacked lines below (extendWrapped), and each pair of stacked lines is also matched as one
+// text joined with a line break, keeping only the matches that cross the break.
+QVector<Box> runRulesWrapped(const QVector<OcrLine>& lines, const Rules& rules, const InkRefiner* refiner) {
+    const WrapLayout layout(lines);
+    QVector<Box> boxes;
+    QSet<QString> seen;  // the same wrapped value found twice (single line + joined pair)
+    auto add = [&](QVector<LinePiece> pieces, const QString& category) {
+        pieces = extendWrapped(layout, pieces, category);
+        if (pieces.size() > 1) {  // single-line matches stay exactly as without wrapped values
+            QString key = category;
+            for (const LinePiece& p : pieces) key += QStringLiteral("|%1:%2-%3").arg(p.line).arg(p.start).arg(p.end);
+            if (seen.contains(key)) return;
+            seen.insert(key);
+        }
+        QString reason = QStringLiteral("regex match");
+        if (pieces.size() > 1) reason += QStringLiteral(" (wrapped over %1 lines)").arg(pieces.size());
+        for (const WrappedPart& part : wrappedParts(lines, pieces, refiner)) {
+            Box b;
+            b.x0 = part.rect.x0;
+            b.y0 = part.rect.y0;
+            b.x1 = part.rect.x1;
+            b.y1 = part.rect.y1;
+            b.category = category;
+            b.text = part.text;
+            b.source = QStringLiteral("rules");
+            b.reason = reason;
+            boxes.append(b);
+        }
+    };
+    for (int i = 0; i < lines.size(); ++i) {
+        const QString& t = lines[i].text;
+        for (const RuleMatch& m : rules.findMatches(t))
+            add({LinePiece{i, toCodePointIndex(t, m.start), toCodePointIndex(t, m.end)}}, m.category);
+    }
+    for (int i = 0; i < lines.size(); ++i) {
+        const int j = layout.below(i);
+        if (j < 0) continue;
+        const QString& a = lines[i].text;
+        const QString& b = lines[j].text;
+        const int lenA = int(a.size());
+        for (const RuleMatch& m : rules.findMatches(a + QLatin1Char('\n') + b)) {
+            if (!wrapsAcrossLines(m.category)) continue;
+            if (m.matchStart >= lenA || m.matchEnd <= lenA) continue;  // does not cross the break
+            QVector<LinePiece> pieces;
+            if (m.start < lenA) {
+                const int e = std::min(m.end, lenA);
+                if (!a.mid(m.start, e - m.start).trimmed().isEmpty())
+                    pieces << LinePiece{i, toCodePointIndex(a, m.start), toCodePointIndex(a, e)};
+            }
+            if (m.end > lenA + 1) {
+                const int s = std::max(m.start, lenA + 1) - lenA - 1, e = m.end - lenA - 1;
+                if (!b.mid(s, e - s).trimmed().isEmpty())
+                    pieces << LinePiece{j, toCodePointIndex(b, s), toCodePointIndex(b, e)};
+            }
+            if (!pieces.isEmpty()) add(pieces, m.category);
+        }
+    }
+    return boxes;
+}
+
+}  // namespace
+
+QVector<Box> runRules(const QVector<OcrLine>& lines, const Rules& rules, const InkRefiner* refiner, bool wrappedValues) {
+    if (wrappedValues) return runRulesWrapped(lines, rules, refiner);
     QVector<Box> boxes;
     for (const OcrLine& l : lines) {
         for (const RuleMatch& m : rules.findMatches(l.text)) {
