@@ -172,6 +172,13 @@ changed during analysis (crop/scale/expand), discard results and offer to re-run
   second request brings the open window forward). Never open a tray-level window with `exec()`
   or a static `QMessageBox`/`QFileDialog` helper while a capture may start: Qt then blocks input
   to every other window, the capture overlay included.
+- **Every other dialog blocks only its own window** (user request 2026-11-12, before merging the
+  fix above into `main`): Scale, Expand canvas (and its margin color), Save as, save errors,
+  analysis questions/errors, the color pickers ("Custom color..." in the editor and in Settings),
+  the Settings folder picker and the tray *Open image...* are `Qt::WindowModal`, through the
+  helpers in `src/ui/Dialogs.h` (`execWindowModal`, `showWarning`, `pickColor`,
+  `pickExistingDirectory`, `pickOpenFileName`, `pickSaveFileName`). Tray dialogs have no window:
+  they are owned by an invisible window (`TrayApp::dialogOwner()`), so they block only that one.
 
 ### 3.15 Settings dialog must expose
 
@@ -554,6 +561,12 @@ Port 1:1, using the Python files as the spec:
   `tools/build.ps1` from the junction path. Remove the junction with
   `cmd /c rmdir C:\Users\LOICS\Dev\aa-redesign` (removes the link only). Never use
   `Remove-Item -Recurse` on it: PowerShell 5.1 would delete the worktree's files through it.
+- Modal dialogs (§3.14): never call `QDialog::exec()` without setting a modality first, and never
+  use the static `QMessageBox::warning/...`, `QFileDialog::get...`, `QColorDialog::getColor`
+  helpers. They are application-modal: Qt then drops all input to every other window, and a
+  capture started meanwhile shows a frozen overlay (only Esc works). Use `src/ui/Dialogs.h`
+  (window-modal, blocks only the dialog's own window) or a non-modal window. Guard test:
+  `test_dialogs` (a click on another window must get through while the dialog is open).
 
 ---
 
@@ -614,29 +627,29 @@ worktrees/branches are merged and can be removed. Check a running agent: `git lo
 | 2026-11-11 | GitHub CI/CD | **Merged into `main`** | New session, worktree `.claude/worktrees/github-ci-cd-workflows-d7c5b9`, branch `claude/github-ci-cd-workflows-d7c5b9` (from `main` `735152f`). User asked for: a build workflow that uploads the exe as an artifact, a test workflow, a CI workflow calling both on every push, a release workflow on tags `v*.*.*`. Added `.github/workflows/{ci,build,test,release}.yml` and composite actions `.github/actions/{setup-build,save-vcpkg-cache}` (described in `docs/BUILD.md` §6). Choices: CI runs on every branch push (tests `needs: build` so they reuse the vcpkg cache the build saved); vcpkg binary cache = `C:cpkg-archives` in the Actions cache, keys end with the run id, saved only when vcpkg added packages, also on failure; build from a junction `C:a` (path length, §9); RapidOCR 3.10.0 models downloaded from ModelScope and checked by SHA-256 (no Python on the runner), so `src/detect/CMakeLists.txt` now takes the default of `AA_RAPIDOCR_MODELS_DIR` from the environment variable of the same name when set; release requires the tagged commit to be on `main`, warns when the tag differs from the CMake project version (0.1.0), runs build + tests, then `gh release create` with `AutoAnonymizer.exe` + `.sha256`. Validated only as YAML locally (no `gh`/actionlint here). The user checked the pipeline on GitHub ("ça fonctionne") and asked to merge: `origin/main` (resize cursors, `79539f6`) merged into the branch, then `main` fast-forwarded and pushed. |
 | 2026-11-12 | Settings non-modal | **CI green**, waiting for the user's check | Cloud session (Linux, no local build), branch `claude/youthful-wozniak-5f0wb8` from `main` `63c1b94`. Bug from the user: a capture taken while Settings was open froze the overlay (only Esc worked), because `openSettingsDialog` used `QDialog::exec()` (application-modal: Qt blocks input to every other window). Done by the orchestrator alone (§3.14): contract `SettingsApi.h` now `showSettingsDialog(settings, onAccepted)` (non-modal, single instance, `WA_DeleteOnClose`, closes on `aboutToQuit`); `TrayApp::showSettings` applies hotkeys / autostart in the callback; About box also non-modal (`TrayApp::about_`). New test case `test_settings` `settingsWindowIsNonModalAndSingle`. Verified only by GitHub CI: run 43181075834 on `d02bb55`, build job green (exe artifact `AutoAnonymizer`), test job 17/17 pass (`test_settings` included). |
 | 2026-11-12 | CI log upload fix | **CI green** | The user found why CI run 5 on `main` failed: `actions/upload-artifact` refuses files under different roots (`build/*.log` on `D:` in the checkout, `%VCPKG_ROOT%/buildtrees/**/*.log` on `C:`): "The rootDirectory ... is not a parent directory of the file". `build.yml` and `test.yml` now copy the vcpkg logs into `build/vcpkg-logs/` (step "Collect the vcpkg logs", `continue-on-error`) and upload `build/*.log` + `build/vcpkg-logs/`. Same branch as the Settings fix; the push cancelled CI run 43177581172 (Settings fix only) and started a new one covering both (run 43181075834: "Collect the vcpkg logs" and "Upload the build and test logs" succeed, artifact `test-logs-1`). |
+| 2026-11-12 | All dialogs window-modal | Pushed, CI pending | User: "fix this before merging to main" (the other dialogs that froze a capture the same way). New `src/ui/Dialogs.{h,cpp}` (window-modal helpers) used by the editor (Scale, Expand + margin color, Save as, save errors), `AnalysisController` boxes (`setWindowModality(Qt::WindowModal)`), `ColorButton` ("Custom color..."), the Settings folder picker and the tray *Open image...* (owned by an invisible `TrayApp::dialogOwner()`, re-entry guard; its read error box is non-modal). New test `test_dialogs` (`tests/ui/`, registered in `tests/CMakeLists.txt`): a click on another window gets through while a helper dialog is open, and a plain `exec()` dialog blocks it (control). Same branch `claude/youthful-wozniak-5f0wb8`; no local build (Linux cloud session). |
 | 2026-11-10 | M2 + M1 | Merged | Editor then capture merged into the feature branch before detect (M3 still running; contracts are frozen, so the order does not matter). Sonnet reviews done; fixes applied by the agents (capture 5f21e68: hotkey callback after uninstall, GDI null checks, child-window cap/clipping; editor 6caed9a: base image DPR forced to 1, opaque solid boxes, redaction rect snapped outward without antialiasing, fail-closed pixelate, text committed before image ops, filename sanitizing). Orchestrator fix: `src/app/Autostart.cpp` Run-key path used invalid escapes (now a raw string). Full `ctest`: 5/5 pass, 0 warnings. Not tested yet: UI driven by hand (overlay, drawing, handles, crop Enter/Esc, drop). Review notes left for the manual check: Win/Alt hotkey release side effects, injected PrtSc events are swallowed, overlay Esc focus if SetForegroundWindow fails, mixed-DPI loupe offsets, own windows visible in the frozen grab. |
 | 2026-11-10 | Test harness | Done | vcpkg static qtbase has no `offscreen` platform plugin: QTEST_MAIN tests hung. `aa_add_test` now imports `Qt6::QMinimalIntegrationPlugin` and sets `QT_QPA_PLATFORM=minimal`; guard test `test_gui_platform`. Agent A open points for the manual check: Esc focus on the overlay, mixed-DPI mapping, loupe at monitor edges; TrayApp should delay the grab after a tray-menu click (menu fade may be captured). |
 | 2026-11-10 | M0 | **Done** | Dependencies built (static Qt 6.11.3, OpenCV 4.14.0, Clipper2 2.0.1). App builds; `test_common` passes (7 tests). `AutoAnonymizer.exe` (RelWithDebInfo, no OCR models yet) = 31.7 MB, depends on system DLLs only (`icuuc.dll` is the Windows ICU forwarder in System32), idle RAM 23 MB, runs from an empty folder, single instance works (second launch exits with code 0). Fixes during M0: `tools/build.ps1` (VS dev shell overrides `VCPKG_ROOT`; PS 5.1 native stderr), tests use `QT_QPA_PLATFORM=offscreen` (QTEST_GUILESS_MAIN rejects `-platform`), settings file moved to `%APPDATA%` with INI section `[app]` instead of `general`. Not verified by Claude: clicking the tray menu entries (stub capture/editor). |
 
 ### Next steps
 
-**Settings window non-modal (§3.14) + CI log upload fix: pushed 2026-11-12 on
-`claude/youthful-wozniak-5f0wb8`, not merged.** Written in a Linux cloud session: nothing was built or run locally. Left:
-1. Done: CI run 43181075834 (`d02bb55`) is green: build job (exe artifact `AutoAnonymizer`),
-   test job 17/17 pass incl. `test_settings` (new case `settingsWindowIsNonModalAndSingle`), log
-   upload works. A later push of this branch (e.g. this §10 update) starts a new CI run.
+**Settings window non-modal + all dialogs window-modal (§3.14) + CI log upload fix: on
+`claude/youthful-wozniak-5f0wb8`, not merged.** Written in a Linux cloud session: nothing was
+built or run locally; GitHub CI is the only build. Left:
+1. Check the latest GitHub Actions run of workflow "CI" for this branch: build job green, test
+   job 18/18 pass (17 earlier tests + new `test_dialogs`; `test_settings` has
+   `settingsWindowIsNonModalAndSingle`). The previous commit `d02bb55` was green in run
+   43181075834 (17/17). Fix on the branch if red; a push cancels a running CI run of the branch.
 2. User check in the app (artifact `AutoAnonymizer` of that run, or local
-   `powershell -ExecutionPolicy Bypass -File tools/build.ps1 -Test settings`): open Settings from
-   the tray, press PrintScreen, select a region: the overlay works and the editor opens while
-   Settings stays open; OK in Settings still applies new hotkeys; Settings... and About... a
-   second time bring the open window forward instead of opening a second one.
-3. When the user agrees: merge into `main` and push.
-4. Same bug class still open (not changed, ask the user): editor dialogs use `exec()` /
-   static helpers (Scale, Expand canvas, Save as, save error boxes in
-   `src/editor/EditorWindow.cpp`; analysis boxes in `src/editor/analysis/AnalysisController.cpp`)
-   and tray *Open image...* (`QFileDialog::getOpenFileName`). While one of them is open, a
-   capture overlay is blocked the same way. Fix: `setWindowModality(Qt::WindowModal)` on the
-   dialog (blocks only its own editor) or a non-modal window.
+   `powershell -ExecutionPolicy Bypass -File tools/build.ps1 -Test .`). For each of: Settings,
+   About, editor Scale image..., Expand canvas... (and its margin color), Save as..., a color
+   button's "Custom color...", Settings > Output > Browse..., tray Open image...: leave it open,
+   press PrintScreen, select a region: the overlay works and a new editor opens. The editor that
+   owns the dialog stays blocked until the dialog closes; the dialogs still open where expected
+   (tray Open image... on the screen under the cursor).
+3. When the user agrees: merge into `main` and push (the user asked for the dialog fix before
+   the merge).
 
 **GitHub CI/CD (`docs/BUILD.md` §6): merged into `main` on 2026-11-11.** The user checked the CI run on GitHub
 (green). Every push now runs workflow "CI" (build + tests; artifact `AutoAnonymizer`). Nothing running locally. Left:

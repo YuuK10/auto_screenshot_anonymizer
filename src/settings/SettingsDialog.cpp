@@ -2,6 +2,7 @@
 
 #include "ColorButton.h"
 #include "DetectApi.h"
+#include "Dialogs.h"
 #include "FileNames.h"
 #include "HotkeyEdit.h"
 #include "HotkeyMatcher.h"
@@ -188,8 +189,8 @@ QWidget* SettingsDialog::buildOutputTab() {
     saveFolder_->setObjectName(QStringLiteral("saveFolder"));
     auto* browse = new QPushButton(ui::icon(ui::Icon::Folder), QStringLiteral("Browse..."));
     connect(browse, &QPushButton::clicked, this, [this] {
-        const QString dir = QFileDialog::getExistingDirectory(this, QStringLiteral("Quick-save folder"),
-                                                              saveFolder_->text());
+        // Window-modal: blocks this window only, never a capture or an editor (ui/Dialogs.h).
+        const QString dir = ui::pickExistingDirectory(this, QStringLiteral("Quick-save folder"), saveFolder_->text());
         if (!dir.isEmpty()) saveFolder_->setText(QDir::toNativeSeparators(dir));
     });
     auto* folderRow = new QHBoxLayout;

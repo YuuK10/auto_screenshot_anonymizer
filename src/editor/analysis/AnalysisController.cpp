@@ -23,6 +23,8 @@ bool messageBoxAsk(QWidget* parent, const QString& title, const QString& text, c
     QPushButton* accept = box->addButton(acceptText, QMessageBox::AcceptRole);
     box->addButton(rejectText, QMessageBox::RejectRole);
     box->setDefaultButton(accept);
+    // Window-modal: blocks this editor only, never a capture or another editor (ui/Dialogs.h).
+    box->setWindowModality(Qt::WindowModal);
     box->exec();
     if (!guard) return false;  // the window went away: treat as Cancel
     const bool accepted = box->clickedButton() == accept;
@@ -33,6 +35,7 @@ bool messageBoxAsk(QWidget* parent, const QString& title, const QString& text, c
 void messageBoxInform(QWidget* parent, const QString& title, const QString& text) {
     auto* box = new QMessageBox(QMessageBox::Warning, title, text, QMessageBox::Ok, parent);
     const QPointer<QMessageBox> guard(box);
+    box->setWindowModality(Qt::WindowModal);
     box->exec();
     delete guard.data();
 }

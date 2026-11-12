@@ -7,6 +7,7 @@
 #include "EditorOutput.h"
 #include "EditorScene.h"
 #include "EditorView.h"
+#include "Dialogs.h"
 #include "Icons.h"
 #include "ImageDialogs.h"
 #include "Theme.h"
@@ -288,12 +289,14 @@ void EditorWindow::buildActions() {
 
     actionsBar_->addAction(make(ui::Icon::Scale, QStringLiteral("Scale image..."), QKeySequence(), {}, [this] {
         ScaleDialog dlg(scene_->baseImage().size(), this);
-        if (dlg.exec() == QDialog::Accepted) scaleTo(dlg.result());
+        // Window-modal: blocks this editor only, never a capture or another editor (Dialogs.h).
+        if (ui::execWindowModal(dlg) == QDialog::Accepted) scaleTo(dlg.result());
     }));
     actionsBar_->addAction(make(ui::Icon::Expand, QStringLiteral("Expand canvas..."), QKeySequence(),
                                 QStringLiteral("Expand canvas: add margins around the image"), [this] {
                                     ExpandDialog dlg(Qt::white, this);
-                                    if (dlg.exec() == QDialog::Accepted) expandCanvas(dlg.margins(), dlg.color());
+                                    if (ui::execWindowModal(dlg) == QDialog::Accepted)
+                                        expandCanvas(dlg.margins(), dlg.color());
                                 }));
     actionsBar_->addSeparator();
 
@@ -987,7 +990,7 @@ void EditorWindow::copyImage() {
 bool EditorWindow::saveTo(const QString& path) {
     QDir().mkpath(QFileInfo(path).absolutePath());
     if (!writeImage(renderExport(), path, settings_.jpgQuality)) {
-        QMessageBox::warning(this, QStringLiteral("Save"), QStringLiteral("Could not write %1").arg(path));
+        ui::showWarning(this, QStringLiteral("Save"), QStringLiteral("Could not write %1").arg(path));
         return false;
     }
     showStatus(QStringLiteral("Saved %1").arg(QDir::toNativeSeparators(path)));
@@ -998,7 +1001,7 @@ QString EditorWindow::quickSave() {
     QString folder = settings_.saveFolder;
     if (folder.isEmpty()) folder = AppSettings::defaults().saveFolder;
     if (!QDir().mkpath(folder)) {
-        QMessageBox::warning(this, QStringLiteral("Save"), QStringLiteral("Could not create %1").arg(folder));
+        ui::showWarning(this, QStringLiteral("Save"), QStringLiteral("Could not create %1").arg(folder));
         return {};
     }
     const QString ext = settings_.defaultFormat.compare(QLatin1String("jpg"), Qt::CaseInsensitive) == 0
@@ -1021,7 +1024,7 @@ void EditorWindow::saveAs() {
     const QString name = expandFilenamePattern(settings_.filenamePattern, QDateTime::currentDateTime()) +
                          (jpg ? QStringLiteral(".jpg") : QStringLiteral(".png"));
     const QString webpFilter = QStringLiteral("WebP image, lossless (*.webp)");
-    QString path = QFileDialog::getSaveFileName(
+    QString path = ui::pickSaveFileName(
         this, QStringLiteral("Save as"), QDir(folder).filePath(name),
         pngFilter + QStringLiteral(";;") + jpgFilter + QStringLiteral(";;") + webpFilter, &selected);
     if (path.isEmpty()) return;

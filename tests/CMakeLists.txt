@@ -26,6 +26,8 @@ endfunction()
 aa_add_test(test_common SOURCES test_common.cpp LIBS aa_common)
 # Guard: a QTEST_MAIN (QApplication) test must start and render headless.
 aa_add_test(test_gui_platform SOURCES test_gui_platform.cpp LIBS Qt6::Widgets)
+# Shared UI helpers (src/ui, orchestrator): window-modal dialogs never block other windows.
+aa_add_test(test_dialogs SOURCES ui/test_dialogs.cpp LIBS aa_ui)
 
 foreach(module capture editor editor/analysis detect settings)
     if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/${module}/CMakeLists.txt)

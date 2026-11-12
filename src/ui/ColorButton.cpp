@@ -1,5 +1,6 @@
 #include "ColorButton.h"
 
+#include "Dialogs.h"
 #include "Icons.h"
 
 #include <QColorDialog>
@@ -55,9 +56,10 @@ ColorButton::ColorButton(const QString& title, const Options& options, QWidget* 
                          [this] { pick(QColor(0, 0, 0, 0)); });
     }
     menu_->addAction(aa::ui::icon(Icon::Settings), QStringLiteral("Custom color..."), this, [this] {
-        const QColor c = QColorDialog::getColor(color_.alpha() == 0 ? QColor(color_.rgb()) : color_, window(), title_,
-                                                options_.allowAlpha ? QColorDialog::ShowAlphaChannel
-                                                                    : QColorDialog::ColorDialogOptions());
+        // Window-modal: an application-modal color dialog would block a capture (Dialogs.h).
+        const QColor c = pickColor(window(), color_.alpha() == 0 ? QColor(color_.rgb()) : color_, title_,
+                                   options_.allowAlpha ? QColorDialog::ShowAlphaChannel
+                                                       : QColorDialog::ColorDialogOptions());
         if (c.isValid()) pick(c);
     });
     setMenu(menu_);

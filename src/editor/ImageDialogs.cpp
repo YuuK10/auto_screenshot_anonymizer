@@ -1,5 +1,7 @@
 #include "ImageDialogs.h"
 
+#include "Dialogs.h"
+
 #include <QCheckBox>
 #include <QColorDialog>
 #include <QDialogButtonBox>
@@ -97,8 +99,7 @@ ExpandDialog::ExpandDialog(const QColor& color, QWidget* parent) : QDialog(paren
     colorButton_ = new QToolButton;
     colorButton_->setIcon(swatch(color_));
     connect(colorButton_, &QToolButton::clicked, this, [this] {
-        const QColor c = QColorDialog::getColor(color_, this, QStringLiteral("Margin color"),
-                                                QColorDialog::ShowAlphaChannel);
+        const QColor c = ui::pickColor(this, color_, QStringLiteral("Margin color"), QColorDialog::ShowAlphaChannel);
         if (c.isValid()) {
             color_ = c;
             colorButton_->setIcon(swatch(color_));

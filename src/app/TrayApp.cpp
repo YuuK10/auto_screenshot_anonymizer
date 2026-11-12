@@ -1,21 +1,23 @@
 #include "TrayApp.h"
 
 #include "Autostart.h"
+#include "Dialogs.h"
 #include "Icons.h"
 #include "EditorApi.h"
 #include "SettingsApi.h"
 
 #include <QApplication>
 #include <QClipboard>
+#include <QCursor>
 #include <QDateTime>
 #include <QDir>
-#include <QFileDialog>
 #include <QFileInfo>
 #include <QIcon>
 #include <QImageReader>
 #include <QMenu>
 #include <QMessageBox>
 #include <QPainter>
+#include <QScreen>
 #include <QSystemTrayIcon>
 #include <QTimer>
 
@@ -136,19 +138,41 @@ void TrayApp::onCaptured(const QImage& image) {
     openEditor(image, opt);
 }
 
+QWidget* TrayApp::dialogOwner() {
+    // Tray-level dialogs have no window to belong to. A parentless exec() dialog is
+    // application-modal and blocks the capture overlay and the editors; a Qt::WindowModal dialog
+    // owned by this invisible window blocks only this window (docs/PLAN.md §3.14).
+    if (!dialogOwner_) {
+        dialogOwner_ = std::make_unique<QWidget>(nullptr, Qt::Tool | Qt::FramelessWindowHint);
+        dialogOwner_->winId();  // native handle: the owner of native (Windows) file dialogs
+    }
+    // Centered on the screen under the cursor, so the dialogs open there.
+    QScreen* screen = QGuiApplication::screenAt(QCursor::pos());
+    if (!screen) screen = QGuiApplication::primaryScreen();
+    if (screen) dialogOwner_->setGeometry(QRect(screen->availableGeometry().center(), QSize(1, 1)));
+    return dialogOwner_.get();
+}
+
 void TrayApp::openImageFile() {
+    if (openingImage_) return;  // the tray menu stays usable while the file dialog is open
+    openingImage_ = true;
     QStringList filters;
     for (const QByteArray& f : QImageReader::supportedImageFormats()) filters << "*." + QString::fromLatin1(f);
-    const QString path = QFileDialog::getOpenFileName(
-        nullptr, QStringLiteral("Open image"), QString(),
-        QStringLiteral("Images (%1);;All files (*)").arg(filters.join(' ')));
+    const QString path = ui::pickOpenFileName(dialogOwner(), QStringLiteral("Open image"), QString(),
+                                              QStringLiteral("Images (%1);;All files (*)").arg(filters.join(' ')));
+    openingImage_ = false;
     if (path.isEmpty()) return;
     QImageReader reader(path);
     reader.setAutoTransform(true);
     const QImage img = reader.read();
     if (img.isNull()) {
-        QMessageBox::warning(nullptr, QStringLiteral("Open image"),
-                             QStringLiteral("Cannot read %1: %2").arg(path, reader.errorString()));
+        // Non-modal, like the About box: nothing else waits for this message.
+        auto* box = new QMessageBox(QMessageBox::Warning, QStringLiteral("Open image"),
+                                    QStringLiteral("Cannot read %1: %2").arg(path, reader.errorString()),
+                                    QMessageBox::Ok);
+        box->setAttribute(Qt::WA_DeleteOnClose);
+        box->setWindowModality(Qt::NonModal);
+        box->show();
         return;
     }
     openEditor(img, EditorOptions{QFileInfo(path).fileName(), false});
