@@ -1,5 +1,5 @@
 // Values wrapped over several OCR lines (DetectOptions::wrappedValues, docs/PLAN.md section
-// 3.22): stacked-line structure, continuation of a value cut by a wrap, text search across
+// 3.23): stacked-line structure, continuation of a value cut by a wrap, text search across
 // lines, and the two rectangles of a wrapped value. Not in the Python reference.
 #include "DetectInternal.h"
 

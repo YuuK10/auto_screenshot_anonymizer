@@ -104,7 +104,7 @@ QVector<RuleMatch> Rules::findMatches(const QString& text) const {
 
 namespace {
 
-// Rules with wrapped values (docs/PLAN.md section 3.22): every match may continue on the
+// Rules with wrapped values (docs/PLAN.md section 3.23): every match may continue on the
 // stacked lines below (extendWrapped), and each pair of stacked lines is also matched as one
 // text joined with a line break, keeping only the matches that cross the break.
 QVector<Box> runRulesWrapped(const QVector<OcrLine>& lines, const Rules& rules, const InkRefiner* refiner) {

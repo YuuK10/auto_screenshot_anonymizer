@@ -1,5 +1,5 @@
 // Values wrapped over several OCR lines (DetectOptions::wrappedValues, docs/PLAN.md section
-// 3.22): rules across stacked lines, AI findings with "end_line_id" or wrapped text, and the
+// 3.23): rules across stacked lines, AI findings with "end_line_id" or wrapped text, and the
 // two rectangles of a wrapped value (first line, then the other lines).
 #include "DetectInternal.h"
 

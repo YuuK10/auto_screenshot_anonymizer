@@ -157,7 +157,7 @@ constexpr int kInkThreshold = 32;        // refining: includes anti-aliased glyp
 constexpr int kStrongInkThreshold = 72;  // padding: neighbouring text that stops a side
 
 // ------------------------------------------------------------------ wrapped values (Wrap.cpp)
-// DetectOptions::wrappedValues, docs/PLAN.md section 3.22. A value cut by a line wrap (long
+// DetectOptions::wrappedValues, docs/PLAN.md section 3.23. A value cut by a line wrap (long
 // Bearer token, cookie) is a list of pieces on consecutive stacked OCR lines.
 
 constexpr int kMaxWrappedLines = 15;
@@ -235,7 +235,7 @@ QVector<LinePiece> findAcrossLines(const QVector<OcrLine>& lines, const QVector<
                                    int* matched = nullptr);
 
 // Rectangles of a value: one for the first piece and one for the union of the other pieces
-// (docs/PLAN.md section 3.22), with the text of each part. With a refiner, the pieces are
+// (docs/PLAN.md section 3.23), with the text of each part. With a refiner, the pieces are
 // fitted to the text pixels.
 struct WrappedPart {
     RectF rect;

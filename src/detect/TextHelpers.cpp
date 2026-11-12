@@ -417,7 +417,7 @@ int mapModelAnswer(const QJsonObject& data, const QVector<OcrLine>& lines, int w
     auto spanBox = [refiner](const OcrLine& l, int s, int e) {
         return refiner ? refiner->span(l, estimateSpanTight(l, s, e)) : spanToBoxCp(l, s, e);
     };
-    // Wrapped values (docs/PLAN.md section 3.22): one box for the first line, one for the rest.
+    // Wrapped values (docs/PLAN.md section 3.23): one box for the first line, one for the rest.
     std::optional<WrapLayout> layout;
     if (wrappedValues) layout.emplace(lines);
     QSet<QString> wrappedSeen;  // a wrapped value found again (repeated value, several findings)
